@@ -41,7 +41,7 @@ Popup {
         width: parent.width
         spacing: Preferences.spacingMedium
 
-        TintedIcon { anchors.horizontalCenter: parent.horizontalCenter; source: "qrc:/images/crown.svg"; size: 56; color: Preferences.goldColor }
+        TintedIcon { objectName: "resultCrownIcon"; visible: card.crowns.length > 0; anchors.horizontalCenter: parent.horizontalCenter; source: "qrc:/images/crown.svg"; size: 56; color: Preferences.goldColor }
         Text {
             objectName: "resultTitle"
             anchors.horizontalCenter: parent.horizontalCenter

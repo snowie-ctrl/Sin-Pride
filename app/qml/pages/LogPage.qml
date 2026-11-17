@@ -66,6 +66,9 @@ Rectangle {
         }
         root.filled = true
         root.closeEditor()
+        root.problem = ""
+        root.problemCard = -1
+        root.problemSet = -1
     }
 
     function routineText() {

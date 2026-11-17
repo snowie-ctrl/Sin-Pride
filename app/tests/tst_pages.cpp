@@ -726,6 +726,7 @@ private slots:
     void theResultCardShowsTheCrownsAndDoneGoesToToday()
     {
         startLogging();
+        const int asked = requestsTo("/today").size();
         server->methodResponses["POST " + path("/workouts")] = savedJson(
             R"([{"exerciseId":1,"kind":"heaviest","workoutId":70,"performedOn":"2026-11-17","weight":140,"weightUnit":"lb",
                 "reps":8,"seconds":null,"distance":null,"distanceUnit":null,"estimate":null,"estimateUnit":null}])");
@@ -735,10 +736,9 @@ private slots:
         QCOMPARE(find("resultCrown")->property("text").toString(), QStringLiteral("New crown: Barbell Curl 140 lb × 8"));
         QCOMPARE(find("resultSummary")->property("text").toString(), QStringLiteral("Lower is logged. 1 set, 1 exercise."));
         QCOMPARE(find("resultNextUp")->property("text").toString(), QStringLiteral("Upper"));
-        const int asked = requestsTo("/today").size();
         click(find("resultDone"));
         QTRY_COMPARE(nav->currentPage(), QStringLiteral("today-page"));
-        QVERIFY(requestsTo("/today").size() >= asked);
+        QTRY_VERIFY(requestsTo("/today").size() > asked);
     }
 
     void aPlainWorkoutIsLogged()
@@ -748,6 +748,7 @@ private slots:
         QTRY_VERIFY(findVisible("resultCard"));
         QCOMPARE(find("resultTitle")->property("text").toString(), QStringLiteral("Logged"));
         QVERIFY(!findVisible("resultCrown"));
+        QVERIFY(!findVisible("resultCrownIcon"));
     }
 
     void plusAddsASetAndAWarmUpIsSent()
