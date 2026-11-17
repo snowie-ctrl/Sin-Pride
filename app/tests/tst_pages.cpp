@@ -967,6 +967,7 @@ private slots:
         QTRY_COMPARE(countVisible("chartPoint"), 1);
         QCOMPARE(countVisible("chartCrown"), 1);
         QCOMPARE(find("chartHigh")->property("text").toString(), QStringLiteral("140 lb"));
+        QCOMPARE(find("progressChart")->property("crowned").toList(), QVariantList({false, true}));
         QCOMPARE(countVisible("progressRecord"), 2);
         QCOMPARE(find("progressRecord")->property("text").toString(), QStringLiteral("Heaviest: 140 lb × 8"));
         QVERIFY(findVisible("progressView-best") && findVisible("progressView-estimate") && findVisible("progressView-volume"));
@@ -1006,6 +1007,20 @@ private slots:
         QTRY_COMPARE(workouts->editingId(), 70);
         QTRY_VERIFY(findVisible("logPage"));
         QTRY_COMPARE(find("logTitle")->property("text").toString(), QStringLiteral("Edit a workout"));
+    }
+
+    void aSeriesThatCannotLoadSaysSoAndOffersTryAgain()
+    {
+        server->statuses[path("/progress/1")] = 500;
+        server->responses[path("/records")] = recordsJson();
+        server->responses[path("/workouts")] = historyJson();
+        startOnToday();
+        click(find("railProgress"));
+        QTRY_VERIFY(findVisible("progressSeriesUnavailable"));
+        server->statuses.remove(path("/progress/1"));
+        server->responses[path("/progress/1")] = seriesJson();
+        click(find("progressSeriesRetry"));
+        QTRY_COMPARE(countVisible("chartPoint"), 1);
     }
 
     void nothingLoggedYetSaysSoAndOffersToLog()

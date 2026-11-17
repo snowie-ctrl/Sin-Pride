@@ -171,7 +171,7 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: parent.width - list.width - Preferences.spacingLarge
+                    width: Math.max(360, parent.width - list.width - Preferences.spacingLarge)
                     height: chartColumn.implicitHeight + 48
                     radius: Preferences.cornerRadius
                     color: Preferences.backgroundSecondary
@@ -191,6 +191,23 @@ Rectangle {
                             color: Preferences.textPrimary
                             font.family: Preferences.headingFont
                             font.pixelSize: 26
+                        }
+                        Row {
+                            visible: Progress.seriesError.length > 0 && !Progress.seriesLoading
+                            spacing: Preferences.spacingMedium
+                            Text {
+                                objectName: "progressSeriesUnavailable"
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Words.failure(Progress.seriesError)
+                                color: Preferences.textPrimary
+                                font.family: Preferences.appFont
+                                font.pixelSize: Preferences.fontSizeBody
+                            }
+                            ActionButton {
+                                objectName: "progressSeriesRetry"
+                                text: Words.tryAgain
+                                onClicked: Progress.loadSeries(Progress.seriesId)
+                            }
                         }
                         Segmented {
                             prefix: "progressView"
