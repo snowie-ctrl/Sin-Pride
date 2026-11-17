@@ -917,6 +917,121 @@ private slots:
         QVERIFY(!find("logSave")->property("enabled").toBool());
     }
 
+    // ---- Progress ----
+
+    static QByteArray recordsJson()
+    {
+        return R"({"status":"ok","data":[{"exerciseId":1,"measure":"weight_reps","lastOn":"2026-11-16","records":[
+ {"kind":"heaviest","workoutId":70,"performedOn":"2026-11-16","weight":140,"weightUnit":"lb","reps":8,"seconds":null,
+  "distance":null,"distanceUnit":null,"estimate":null,"estimateUnit":null},
+ {"kind":"e1rm","workoutId":70,"performedOn":"2026-11-16","weight":140,"weightUnit":"lb","reps":8,"seconds":null,
+  "distance":null,"distanceUnit":null,"estimate":177.3,"estimateUnit":"lb"}]}]})";
+    }
+
+    static QByteArray seriesJson()
+    {
+        return R"({"status":"ok","data":{"exerciseId":1,"measure":"weight_reps","units":"lb","points":[
+ {"workoutId":69,"performedOn":"2026-11-12","value":135,"best":null,"estimate":189,"volume":4860,"crowns":[]},
+ {"workoutId":70,"performedOn":"2026-11-16","value":140,"best":null,"estimate":177.3,"volume":3360,"crowns":["heaviest"]}],
+ "records":[{"kind":"heaviest","workoutId":70,"performedOn":"2026-11-16","weight":140,"weightUnit":"lb","reps":8,
+  "seconds":null,"distance":null,"distanceUnit":null,"estimate":null,"estimateUnit":null},
+ {"kind":"e1rm","workoutId":69,"performedOn":"2026-11-12","weight":135,"weightUnit":"lb","reps":12,"seconds":null,
+  "distance":null,"distanceUnit":null,"estimate":189,"estimateUnit":"lb"}],
+ "recent":[{"workoutId":70,"performedOn":"2026-11-16","sets":[{"warmup":false,"weight":140,"weightUnit":"lb","reps":8,
+  "seconds":null,"distance":null,"distanceUnit":null}]}]}})";
+    }
+
+    static QByteArray historyJson()
+    {
+        return R"({"status":"ok","data":[
+ {"id":70,"performedOn":"2026-11-16","routineId":51,"title":"Lower","note":null,"exerciseCount":4,"setCount":12,"updatedAt":"2026-11-16T18:00:00Z"},
+ {"id":69,"performedOn":"2026-11-12","routineId":null,"title":null,"note":null,"exerciseCount":1,"setCount":3,"updatedAt":"2026-11-12T18:00:00Z"}]})";
+    }
+
+    void startOnProgress()
+    {
+        server->responses[path("/records")] = recordsJson();
+        server->responses[path("/progress/1")] = seriesJson();
+        server->responses[path("/workouts")] = historyJson();
+        startOnToday();
+        click(find("railProgress"));
+        QTRY_VERIFY(findVisible("progressPage"));
+        QTRY_COMPARE(countVisible("progressExercise"), 1);
+    }
+
+    void progressChartsTheFirstLoggedExerciseWithItsCrowns()
+    {
+        startOnProgress();
+        QTRY_COMPARE(progress->seriesId(), 1);
+        QTRY_COMPARE(find("progressName")->property("text").toString(), QStringLiteral("Barbell Curl"));
+        QTRY_COMPARE(countVisible("chartPoint"), 1);
+        QCOMPARE(countVisible("chartCrown"), 1);
+        QCOMPARE(find("chartHigh")->property("text").toString(), QStringLiteral("140 lb"));
+        QCOMPARE(countVisible("progressRecord"), 2);
+        QCOMPARE(find("progressRecord")->property("text").toString(), QStringLiteral("Heaviest: 140 lb × 8"));
+        QVERIFY(findVisible("progressView-best") && findVisible("progressView-estimate") && findVisible("progressView-volume"));
+    }
+
+    void anotherViewRedrawsTheChart()
+    {
+        startOnProgress();
+        QTRY_COMPARE(countVisible("chartPoint"), 1);
+        click(find("progressView-volume"));
+        QTRY_COMPARE(find("progressChart")->property("values").toList(), QVariantList({4860.0, 3360.0}));
+        QCOMPARE(find("chartHigh")->property("text").toString(), QStringLiteral("4860 lb"));
+    }
+
+    void workoutsPerWeekShowTwelveWeeks()
+    {
+        startOnProgress();
+        QTRY_COMPARE(countVisible("weekBar"), 12);
+        int total = 0;
+        QList<QQuickItem *> pending{window()->contentItem()};
+        while (!pending.isEmpty()) {
+            QQuickItem *item = pending.takeFirst();
+            if (item->objectName() == QLatin1String("weekBar"))
+                total += item->property("count").toInt();
+            pending += item->childItems();
+        }
+        QCOMPARE(total, 2);
+    }
+
+    void theHistoryIsNewestFirstAndOpensAWorkout()
+    {
+        server->responses[path("/workouts/70")] = pastJson();
+        startOnProgress();
+        QTRY_COMPARE(countVisible("historyRow"), 2);
+        QCOMPARE(find("historyRow")->property("text").toString(), QStringLiteral("Mon 16 Nov · Lower · 12 sets · 4 exercises"));
+        click(find("historyRow"));
+        QTRY_COMPARE(workouts->editingId(), 70);
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(find("logTitle")->property("text").toString(), QStringLiteral("Edit a workout"));
+    }
+
+    void nothingLoggedYetSaysSoAndOffersToLog()
+    {
+        server->responses[path("/today")] = todayJson(curlItem());
+        startOnToday();
+        click(find("railProgress"));
+        QTRY_VERIFY(findVisible("progressEmpty"));
+        click(find("progressLog"));
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("log-page"));
+        QCOMPARE(workouts->routineId(), 51);
+    }
+
+    void progressThatCannotLoadOffersTryAgain()
+    {
+        server->statuses[path("/records")] = 500;
+        startOnToday();
+        click(find("railProgress"));
+        QTRY_VERIFY(findVisible("progressUnavailable"));
+        server->statuses.remove(path("/records"));
+        server->responses[path("/records")] = recordsJson();
+        server->responses[path("/progress/1")] = seriesJson();
+        click(find("progressRetry"));
+        QTRY_COMPARE(countVisible("progressExercise"), 1);
+    }
+
     // ---- Programs ----
 
     void theListMarksTheActiveProgramAndOpensIt()
@@ -1079,7 +1194,7 @@ private slots:
     void theRailHasTodayProgramsCatalogAndSettings()
     {
         startSignedIn();
-        for (const char *name : {"railToday", "railPrograms", "railCatalog", "railSettings", "railSignOut"})
+        for (const char *name : {"railToday", "railPrograms", "railCatalog", "railProgress", "railSettings", "railSignOut"})
             QVERIFY2(findVisible(name), name);
         click(find("railSettings"));
         QTRY_VERIFY(findVisible("settingsPage"));

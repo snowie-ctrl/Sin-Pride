@@ -3,7 +3,7 @@ import QtQuick.Controls
 import "logic/words.mjs" as Words
 
 // The app around its pages: the side rail, the top bar, and the page beside them. The rail holds Today, Programs,
-// Catalog and Settings, with Sign out at the foot (Progress joins in milestone 3). Pages are swapped by name, and a
+// Catalog, Progress and Settings, with Sign out at the foot. Pages are swapped by name, and a
 // new shell starts on Nav.currentPage. While the server cannot be reached, a banner under the top bar says so.
 Rectangle {
     id: root
@@ -19,7 +19,8 @@ Rectangle {
     // Each page adds its own entry here.
     readonly property var pageComponents: ({ "today-page": todayPage, "catalog-page": catalogPage, "exercise-page": exercisePage,
                                          "settings-page": settingsPage,
-                                         "programs-page": programsPage, "routine-page": routinePage, "log-page": logPage })
+                                         "programs-page": programsPage, "routine-page": routinePage, "log-page": logPage,
+                                         "progress-page": progressPage })
     readonly property string startPage: root.pageComponents[Nav.currentPage] !== undefined ? Nav.currentPage : "catalog-page"
 
     Component.onCompleted: {
@@ -43,6 +44,7 @@ Rectangle {
     Component { id: programsPage; ProgramsPage {} }
     Component { id: routinePage; RoutinePage {} }
     Component { id: logPage; LogPage {} }
+    Component { id: progressPage; ProgressPage {} }
     Component { id: catalogPage; CatalogPage {} }
     Component { id: settingsPage; SettingsPage {} }
     Component { id: exercisePage; ExercisePage { onBackRequested: Nav.navigateTo(root.lastListPage) } }
@@ -88,6 +90,14 @@ Rectangle {
                 pageTag: "catalog-page"
                 iconSource: "qrc:/images/catalog.svg"
                 onActivated: Nav.navigateTo("catalog-page")
+            }
+            RailButton {
+                objectName: "railProgress"
+                label: Words.navProgress
+                pageTag: "progress-page"
+                alsoOn: Workouts.editingId > 0 ? "log-page" : ""
+                iconSource: "qrc:/images/progress.svg"
+                onActivated: Nav.navigateTo("progress-page")
             }
             RailButton {
                 objectName: "railSettings"
