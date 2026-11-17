@@ -1,10 +1,11 @@
 import QtQuick
 import QtQuick.Controls
 import "../logic/words.mjs" as Words
+import "../logic/logbook.mjs" as Log
 
 // One exercise (spec §6): its pictures, the muscles it works, its equipment and steps, and the credit its source asks
 // for. Own exercises are edited and deleted here, and "Add to a routine…" starts here; the person's history and
-// records join in milestone 3. An exercise that has left the catalog still opens (history names it) and says so.
+// records come from Progress's series of it. An exercise that has left the catalog still opens (history names it) and says so.
 Rectangle {
     id: root
     objectName: "exercisePage"
@@ -17,7 +18,20 @@ Rectangle {
     readonly property bool found: root.exercise !== undefined && root.exercise.id !== undefined
     readonly property var pictures: root.found ? (root.exercise.pictures || []) : []
     property int pictureIndex: 0
-    onExerciseChanged: root.pictureIndex = 0
+    // The person's history and records for it (spec §6), from Progress's series of this exercise.
+    readonly property bool historyHere: root.found && Progress.seriesId === root.exercise.id
+                                        && Progress.series.exerciseId === root.exercise.id
+    readonly property var records: root.historyHere ? (Progress.series.records || []) : []
+    readonly property var recent: root.historyHere ? (Progress.series.recent || []) : []
+    onExerciseChanged: {
+        root.pictureIndex = 0
+        if (root.found && Progress.seriesId !== root.exercise.id)
+            Progress.loadSeries(root.exercise.id)
+    }
+    Component.onCompleted: {
+        if (root.found && Progress.seriesId !== root.exercise.id)
+            Progress.loadSeries(root.exercise.id)
+    }
 
     readonly property bool own: root.found && root.exercise.source === "own" && root.exercise.removed !== true
     readonly property bool shown: root.found && root.exercise.removed !== true
@@ -246,6 +260,51 @@ Rectangle {
                     color: Preferences.textMuted
                     font.family: Preferences.appFont
                     font.pixelSize: Preferences.fontSizeBody
+                }
+            }
+
+            Section {
+                objectName: "exerciseRecords"
+                title: Words.yourRecords
+                visible: root.found
+                Text {
+                    objectName: "exerciseNoHistory"
+                    visible: root.historyHere && root.records.length === 0
+                    text: Words.noHistoryYet
+                    color: Preferences.textMuted
+                    font.family: Preferences.appFont
+                    font.pixelSize: Preferences.fontSizeBody
+                }
+                Repeater {
+                    model: root.records
+                    Row {
+                        required property var modelData
+                        spacing: Preferences.spacingSmall
+                        TintedIcon { anchors.verticalCenter: parent.verticalCenter; source: "qrc:/images/crown.svg"; size: 16; color: Preferences.goldColor }
+                        Text {
+                            objectName: "exerciseRecord"
+                            text: Words.recordLabel(parent.modelData.kind) + ": " + Log.recordText(parent.modelData)
+                            color: Preferences.textPrimary
+                            font.family: Preferences.appFont
+                            font.pixelSize: Preferences.fontSizeBody
+                        }
+                    }
+                }
+            }
+
+            Section {
+                title: Words.yourRecent
+                visible: root.recent.length > 0
+                Repeater {
+                    model: root.recent
+                    Text {
+                        required property var modelData
+                        objectName: "exerciseRecent"
+                        text: Words.longDay(modelData.performedOn) + " · " + Log.setsLine(modelData.sets, root.exercise.measure)
+                        color: Preferences.textSecondary
+                        font.family: Preferences.appFont
+                        font.pixelSize: Preferences.fontSizeBody
+                    }
                 }
             }
 

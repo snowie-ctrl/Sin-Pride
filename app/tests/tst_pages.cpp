@@ -1634,6 +1634,29 @@ private slots:
         QTRY_COMPARE(find("exercisePicture")->property("name").toString(), pictureTwo);
     }
 
+    void anExercisesPageShowsItsRecordsAndLastWorkouts()
+    {
+        server->responses[path("/progress/1")] = seriesJson();
+        startSignedIn();
+        catalog->open(1);
+        nav->navigateTo("exercise-page");
+        QTRY_COMPARE(countVisible("exerciseRecord"), 2);
+        QCOMPARE(find("exerciseRecord")->property("text").toString(), QStringLiteral("Heaviest: 140 lb × 8"));
+        QCOMPARE(countVisible("exerciseRecent"), 1);
+        QCOMPARE(find("exerciseRecent")->property("text").toString(), QStringLiteral("Mon 16 Nov · 140 × 8"));
+        QVERIFY(!findVisible("exerciseNoHistory"));
+    }
+
+    void anExerciseNeverLoggedSaysSo()
+    {
+        server->responses[path("/progress/5")] = R"({"status":"ok","data":{"exerciseId":5,"measure":"weight_reps","units":"lb","points":[],"records":[],"recent":[]}})";
+        startSignedIn();
+        catalog->open(5);
+        nav->navigateTo("exercise-page");
+        QTRY_VERIFY(findVisible("exerciseNoHistory"));
+        QCOMPARE(countVisible("exerciseRecord"), 0);
+    }
+
     void anExerciseWithoutPicturesShowsThePlaceholder()
     {
         startSignedIn();
