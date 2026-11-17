@@ -638,6 +638,284 @@ private slots:
         QTRY_COMPARE(countVisible("routineRow"), 2);
     }
 
+    // ---- Log a workout ----
+
+    static QByteArray draftJson()
+    {
+        return QByteArray(R"({"status":"ok","data":{"routineId":51,"title":"Lower","programId":5,"items":)")
+               + curlItemWithLast() + "}}";
+    }
+
+    static QByteArray savedJson(const char *crowns = "[]", int id = 70)
+    {
+        return QByteArray(R"({"status":"ok","data":{"workout":{"id":)") + QByteArray::number(id)
+               + R"(,"performedOn":"2026-11-17","routineId":51,"title":"Lower","note":null,"exercises":[
+ {"exerciseId":1,"itemId":510,"measure":"weight_reps","note":null,"sets":[
+  {"warmup":false,"weight":140,"weightUnit":"lb","reps":8,"seconds":null,"distance":null,"distanceUnit":null}]}]},
+ "crowns":)" + crowns + R"(,"suggestions":[],"nextUp":{"routineId":50,"title":"Upper"}}})";
+    }
+
+    static QByteArray pastJson(const char *routine = R"("routineId":51,"title":"Lower")", int exerciseId = 1)
+    {
+        return QByteArray(R"({"status":"ok","data":{"id":70,"clientId":"0f8fad5b-d9cb-469f-a165-70867728950e",
+ "performedOn":"2026-11-16","programId":5,)") + routine + R"(,"note":"felt strong","exercises":[
+ {"exerciseId":)" + QByteArray::number(exerciseId) + R"(,"itemId":null,"measure":"weight_reps","note":null,"sets":[
+  {"warmup":false,"weight":135,"weightUnit":"lb","reps":10,"seconds":null,"distance":null,"distanceUnit":null}]}]}})";
+    }
+
+    // Today with the curl next up, then Log this workout: the page filled from the draft.
+    void startLogging()
+    {
+        server->responses[path("/today")] = todayJson(curlItemWithLast());
+        server->responses[path("/workouts/draft")] = draftJson();
+        server->methodResponses["POST " + path("/workouts")] = savedJson();
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(countVisible("setChip"), 3);
+    }
+
+    void startEditing(const QByteArray &past = pastJson())
+    {
+        server->responses[path("/workouts/70")] = past;
+        server->methodResponses["PUT " + path("/workouts/70")] = savedJson();
+        server->methodResponses["DELETE " + path("/workouts/70")] = R"({"status":"ok","data":{"deleted":70,"nextUp":null}})";
+        startOnToday();
+        workouts->open(70);
+        nav->navigateTo("log-page");
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(countVisible("setChip"), 1);
+    }
+
+    void theLogPageFillsFromTheDraft()
+    {
+        startLogging();
+        QCOMPARE(countVisible("logCard"), 1);
+        QCOMPARE(find("logCardName")->property("text").toString(), QStringLiteral("Barbell Curl"));
+        QCOMPARE(find("logCardTarget")->property("text").toString(), QStringLiteral("3 × 8–12 · 135 lb"));
+        QCOMPARE(find("setChipText")->property("text").toString(), QStringLiteral("135 × 12"));
+        QCOMPARE(find("logCardSuggestion")->property("text").toString(), QStringLiteral("Suggested next: 140 lb"));
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Next up: Lower"));
+        QCOMPARE(find("logDate")->property("text").toString(), QStringLiteral("Today · Tue 17 Nov"));
+        QCOMPARE(find("logSummary")->property("text").toString(), QStringLiteral("3 sets · 1 exercise"));
+        QVERIFY(!findVisible("logDelete"));
+    }
+
+    void aChipEditsInPlaceAndSaveSendsTheWorkout()
+    {
+        startLogging();
+        click(find("setChip"));
+        QTRY_VERIFY(findVisible("setEditor"));
+        replaceText("editReps", "10");
+        QTRY_VERIFY(!findVisible("setEditor"));
+        QCOMPARE(find("setChipText")->property("text").toString(), QStringLiteral("135 × 10"));
+        click(find("logSave"));
+        QTRY_COMPARE(requestsTo("POST", "/workouts").size(), 1);
+        const QJsonObject body = lastBodyTo("POST", "/workouts");
+        QCOMPARE(body.value("clientId").toString().size(), 36);
+        QCOMPARE(body.value("performedOn").toString(), QStringLiteral("2026-11-17"));
+        QCOMPARE(body.value("routineId").toInt(), 51);
+        const QJsonObject curl = body.value("exercises").toArray().first().toObject();
+        QCOMPARE(curl.value("itemId").toInt(), 510);
+        QCOMPARE(curl.value("sets").toArray().size(), 3);
+        QCOMPARE(curl.value("sets").toArray().first().toObject().value("reps").toInt(), 10);
+        QCOMPARE(curl.value("sets").toArray().first().toObject().value("seconds").type(), QJsonValue::Null);
+    }
+
+    void theResultCardShowsTheCrownsAndDoneGoesToToday()
+    {
+        startLogging();
+        server->methodResponses["POST " + path("/workouts")] = savedJson(
+            R"([{"exerciseId":1,"kind":"heaviest","workoutId":70,"performedOn":"2026-11-17","weight":140,"weightUnit":"lb",
+                "reps":8,"seconds":null,"distance":null,"distanceUnit":null,"estimate":null,"estimateUnit":null}])");
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultCard"));
+        QCOMPARE(find("resultTitle")->property("text").toString(), QStringLiteral("New crown"));
+        QCOMPARE(find("resultCrown")->property("text").toString(), QStringLiteral("New crown: Barbell Curl 140 lb × 8"));
+        QCOMPARE(find("resultSummary")->property("text").toString(), QStringLiteral("Lower is logged. 1 set, 1 exercise."));
+        QCOMPARE(find("resultNextUp")->property("text").toString(), QStringLiteral("Upper"));
+        const int asked = requestsTo("/today").size();
+        click(find("resultDone"));
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("today-page"));
+        QVERIFY(requestsTo("/today").size() >= asked);
+    }
+
+    void aPlainWorkoutIsLogged()
+    {
+        startLogging();
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultCard"));
+        QCOMPARE(find("resultTitle")->property("text").toString(), QStringLiteral("Logged"));
+        QVERIFY(!findVisible("resultCrown"));
+    }
+
+    void plusAddsASetAndAWarmUpIsSent()
+    {
+        startLogging();
+        click(find("logAddSet"));
+        QTRY_COMPARE(countVisible("setChip"), 4);
+        click(find("setChip"));
+        QTRY_VERIFY(findVisible("setEditor"));
+        click(find("editWarmup"));
+        click(find("editDone"));
+        QTRY_VERIFY(!findVisible("setEditor"));
+        click(find("logSave"));
+        QTRY_COMPARE(requestsTo("POST", "/workouts").size(), 1);
+        const QJsonArray sets = lastBodyTo("POST", "/workouts").value("exercises").toArray().first().toObject().value("sets").toArray();
+        QCOMPARE(sets.size(), 4);
+        QVERIFY(sets.first().toObject().value("warmup").toBool());
+        QVERIFY(!sets.last().toObject().value("warmup").toBool());
+    }
+
+    void aMissingWeightIsCaughtBeforeSending()
+    {
+        startOnToday();
+        workouts->startNew(0);
+        nav->navigateTo("log-page");
+        QTRY_VERIFY(findVisible("logEmpty"));
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Free workout"));
+        click(find("logAddExercise"));
+        QTRY_VERIFY(findVisible("exercisePicker"));
+        QTRY_VERIFY(findVisible("pickerRow") && findVisible("pickerRow")->height() > 0);
+        click(findVisible("pickerRow"));
+        QTRY_COMPARE(countVisible("logCard"), 1);
+        QCOMPARE(find("setChipText")->property("text").toString(), QStringLiteral("— × —"));
+        click(find("logSave"));
+        QTRY_COMPARE(find("logProblem")->property("text").toString(), QStringLiteral("A weight is 0 to 2,000, with its unit"));
+        QTRY_VERIFY(findVisible("setEditor"));
+        QVERIFY(requestsTo("POST", "/workouts").isEmpty());
+    }
+
+    void anOfflineSaveKeepsTheCards()
+    {
+        // Review focus 3: refused while out of reach, the cards stay; the second Save sends the same clientId.
+        startLogging();
+        click(find("setChip"));
+        QTRY_VERIFY(findVisible("setEditor"));
+        replaceText("editReps", "9");
+        goOffline();
+        click(find("logSave"));
+        QTRY_VERIFY_WITH_TIMEOUT(find("logProblem")->property("text").toString()
+                                 == QStringLiteral("Can't reach Pride right now. Nothing was lost; try again."), 10000);
+        QCOMPARE(countVisible("setChip"), 3);
+        QCOMPARE(find("setChipText")->property("text").toString(), QStringLiteral("135 × 9"));
+        QVERIFY(!workouts->busy());
+        api->setBases(QString(), QStringLiteral("http://127.0.0.1:%1/api/pride").arg(server->serverPort()));
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultCard"));
+        QCOMPARE(requestsTo("POST", "/workouts").size(), 1);   // the first never reached this server
+        QCOMPARE(lastBodyTo("POST", "/workouts").value("exercises").toArray().first().toObject()
+                     .value("sets").toArray().first().toObject().value("reps").toInt(), 9);
+    }
+
+    void aResendAfterARefusalKeepsItsClientId()
+    {
+        startLogging();
+        server->queuedStatuses[path("/workouts")] = {500};
+        server->queued[path("/workouts")] = {R"({"status":"error","message":"server error"})"};
+        click(find("logSave"));
+        QTRY_COMPARE(find("logProblem")->property("text").toString(), QStringLiteral("Pride couldn't do that just now. Try again."));
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultCard"));
+        QList<QString> ids;
+        for (int i = 0; i < server->requests.size(); ++i)
+            if (server->methods[i] == "POST" && server->requests[i].path() == path("/workouts"))
+                ids << QJsonDocument::fromJson(server->bodies[i]).object().value("clientId").toString();
+        QCOMPARE(ids.size(), 2);
+        QCOMPARE(ids.first(), ids.last());
+    }
+
+    void anotherRoutineReplacesTheCards()
+    {
+        server->responses[path("/routines")] = R"({"status":"ok","data":[
+ {"id":51,"title":"Lower","programId":5,"programTitle":"Upper/Lower","active":true},
+ {"id":50,"title":"Upper","programId":5,"programTitle":"Upper/Lower","active":true}]})";
+        startLogging();
+        server->responses[path("/workouts/draft")] = R"({"status":"ok","data":{"routineId":50,"title":"Upper","programId":5,"items":[]}})";
+        click(find("logRoutine"));
+        QTRY_VERIFY(findVisible("routineOption-50"));
+        click(find("routineOption-50"));
+        QTRY_COMPARE(workouts->routineId(), 50);
+        QTRY_COMPARE(countVisible("logCard"), 0);
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Upper"));
+    }
+
+    void theDateStepsBackAndNotPastToday()
+    {
+        startLogging();
+        QVERIFY(!find("logDayForward")->property("enabled").toBool());
+        click(find("logDayBack"));
+        QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+        QVERIFY(find("logDayForward")->property("enabled").toBool());
+        click(find("logSave"));
+        QTRY_COMPARE(lastBodyTo("POST", "/workouts").value("performedOn").toString(), QStringLiteral("2026-11-16"));
+    }
+
+    void savingRefreshesTodayTheHistoryAndTheRecords()
+    {
+        startLogging();
+        const int today = requestsTo("/today").size();
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultCard"));
+        QTRY_VERIFY(requestsTo("/today").size() > today);
+        QTRY_VERIFY(!requestsTo("GET", "/workouts").isEmpty());
+        QTRY_VERIFY(!requestsTo("/records").isEmpty());
+    }
+
+    void aPastWorkoutOpensForEditingAndSavesWithPut()
+    {
+        startEditing();
+        QCOMPARE(find("logTitle")->property("text").toString(), QStringLiteral("Edit a workout"));
+        QCOMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Lower"));
+        QVERIFY(!find("logRoutine")->property("enabled").toBool());
+        QCOMPARE(find("logNote")->property("text").toString(), QStringLiteral("felt strong"));
+        QVERIFY(findVisible("logDelete"));
+        click(find("logSave"));
+        QTRY_COMPARE(requestsTo("PUT", "/workouts/70").size(), 1);
+        QVERIFY(requestsTo("POST", "/workouts").isEmpty());
+        QTRY_VERIFY(findVisible("resultCard"));
+        click(find("resultDone"));
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("progress-page"));
+    }
+
+    void anEditOfAWorkoutWhoseRoutineIsGoneStillOpens()
+    {
+        // Review focus 5: the routine was deleted and the exercise has left the catalog; history keeps both.
+        startEditing(pastJson(R"("routineId":null,"title":null)", 9));
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Free workout"));
+        QCOMPARE(find("logCardName")->property("text").toString(), QStringLiteral("Old Row"));
+    }
+
+    void deletingAWorkoutAsksFirstThenReturnsToProgressAndRefreshesToday()
+    {
+        // Review focus 4.
+        startEditing();
+        click(find("logDelete"));
+        QTRY_VERIFY(findVisible("confirmDialog"));
+        QVERIFY(requestsTo("DELETE", "/workouts/70").isEmpty());
+        const int today = requestsTo("/today").size();
+        click(find("confirmYes"));
+        QTRY_COMPARE(requestsTo("DELETE", "/workouts/70").size(), 1);
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("progress-page"));
+        QTRY_VERIFY(requestsTo("/today").size() > today);
+    }
+
+    void aPastWorkoutThatCannotBeOpenedSaysSoAndKeepsSaveOff()
+    {
+        // Controller's ruling: no save without the workout's own data.
+        server->statuses[path("/workouts/70")] = 404;
+        server->responses[path("/workouts/70")] = R"({"status":"error","message":"not found"})";
+        startOnToday();
+        workouts->open(70);
+        nav->navigateTo("log-page");
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(find("logProblem")->property("text").toString(),
+                     QStringLiteral("That's gone: it was changed or removed somewhere else."));
+        QVERIFY(!find("logSave")->property("enabled").toBool());
+    }
+
     // ---- Programs ----
 
     void theListMarksTheActiveProgramAndOpensIt()

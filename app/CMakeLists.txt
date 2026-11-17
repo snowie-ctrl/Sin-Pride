@@ -71,6 +71,7 @@ qt_add_qml_module(pride_ui
         qml/pages/TodayPage.qml
         qml/pages/ProgramsPage.qml
         qml/pages/RoutinePage.qml
+        qml/pages/LogPage.qml
         qml/component/QuickSearch.qml
         qml/component/TintedIcon.qml
         qml/component/ActionButton.qml
@@ -91,6 +92,9 @@ qt_add_qml_module(pride_ui
         qml/component/AddToRoutine.qml
         qml/component/GoldChip.qml
         qml/component/CrownCard.qml
+        qml/component/SetChip.qml
+        qml/component/SetEditor.qml
+        qml/component/ResultCard.qml
         qml/logic/words.mjs
         qml/logic/forms.mjs
         qml/logic/units.mjs

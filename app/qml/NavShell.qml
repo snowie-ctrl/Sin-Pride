@@ -19,7 +19,7 @@ Rectangle {
     // Each page adds its own entry here.
     readonly property var pageComponents: ({ "today-page": todayPage, "catalog-page": catalogPage, "exercise-page": exercisePage,
                                          "settings-page": settingsPage,
-                                         "programs-page": programsPage, "routine-page": routinePage })
+                                         "programs-page": programsPage, "routine-page": routinePage, "log-page": logPage })
     readonly property string startPage: root.pageComponents[Nav.currentPage] !== undefined ? Nav.currentPage : "catalog-page"
 
     Component.onCompleted: {
@@ -42,6 +42,7 @@ Rectangle {
     Component { id: todayPage; TodayPage {} }
     Component { id: programsPage; ProgramsPage {} }
     Component { id: routinePage; RoutinePage {} }
+    Component { id: logPage; LogPage {} }
     Component { id: catalogPage; CatalogPage {} }
     Component { id: settingsPage; SettingsPage {} }
     Component { id: exercisePage; ExercisePage { onBackRequested: Nav.navigateTo(root.lastListPage) } }
@@ -69,6 +70,7 @@ Rectangle {
                 objectName: "railToday"
                 label: Words.navToday
                 pageTag: "today-page"
+                alsoOn: Workouts.editingId > 0 ? "" : "log-page"
                 iconSource: "qrc:/images/today.svg"
                 onActivated: Nav.navigateTo("today-page")
             }
