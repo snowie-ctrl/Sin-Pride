@@ -35,6 +35,10 @@ def _request(method, path, json=None, data=None, timeout=120):
         except requests.RequestException as error:
             last = type(error).__name__
         else:
+            if 300 <= answer.status_code < 400:
+                # Redirects are never followed (the token would go with them), and a redirect's body is not the
+                # route's answer, whatever it says.
+                raise AdminError(f"{method} {path}: answered a redirect ({answer.status_code})")
             if answer.status_code < 500:
                 try:
                     body = answer.json()
