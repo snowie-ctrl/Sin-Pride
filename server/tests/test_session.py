@@ -1,10 +1,13 @@
 """prideSession's hooks, on the real ping and on a probe blueprint that installs them the way every app blueprint
 does (Gluttony's test_session at c1ed705 checked the same on its read routes)."""
 import hashlib
+import sys
 
 import flask
+import pytest
 
-from conftest import REAL_SESSION_UID, SESSION
+from conftest import PACKAGE, REAL_SESSION_UID, SESSION, loadModule
+from fakes import FakeConn, FakeCursor
 
 
 def probeClient(sessions, view, signedIn=True, tunnel=False):
@@ -90,3 +93,18 @@ def test_everyConnectionRunsOnUtc(sessions, useDb):
         cur.execute("SELECT 1")
         cur.fetchone()
     assert conn.setup == ["SET time_zone = '+00:00'"]
+
+
+class SetupFails(FakeConn):
+    def cmd_query(self, sql):
+        raise RuntimeError("the SET failed")
+
+
+@pytest.mark.parametrize("module", ["prideSession", "prideAdminRoutes"])
+def test_aFailingTimeZoneSetStillClosesTheConnection(module, monkeypatch):
+    conn = SetupFails(FakeCursor())
+    monkeypatch.setattr(sys.modules[f"{PACKAGE}.DBUtils"], "initConnection", lambda name: conn)
+    with pytest.raises(RuntimeError, match="the SET failed"):
+        with loadModule(module).database():
+            pytest.fail("the body must not run")
+    assert conn.closed

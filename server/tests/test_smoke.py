@@ -89,3 +89,17 @@ def test_hidingTheSecondBatchsOneExerciseStaysUnderTheGuard(smoke):
 def test_mainRefusesARealDatabaseBeforeTouchingAnything(smoke):
     with pytest.raises(ValueError, match="smoke"):
         smoke.main(["--database", "pride"])
+
+
+def test_theTimeZoneStepAcceptsTheClockAsBytes(smoke, monkeypatch):
+    from contextlib import contextmanager
+    from fakes import FakeCursor
+
+    @contextmanager
+    def database():
+        yield None, FakeCursor(fetchone=[{"tz": b"+00:00", "drift": 0}])
+
+    monkeypatch.setattr(smoke.session, "database", database)
+    name, step = smoke.steps()[0]
+    assert name == "timezone"
+    assert "+00:00" in step(None, {})

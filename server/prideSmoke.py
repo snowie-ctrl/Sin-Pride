@@ -113,6 +113,11 @@ def workout(day, routineId, exerciseId, itemId, sets, clientId=None):
                  "distanceUnit": None} for w, r in sets]}]}
 
 
+def asText(value):
+    """Some mysql.connector versions answer a system variable as bytes."""
+    return value.decode() if isinstance(value, (bytes, bytearray)) else value
+
+
 def steps():
     today = date.today()
 
@@ -120,7 +125,7 @@ def steps():
         with session.database() as (conn, cur):
             cur.execute("SELECT @@session.time_zone AS tz, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) AS drift")
             row = cur.fetchone()
-        check(row["tz"] == "+00:00" and row["drift"] == 0, f"the session clock is not UTC: {row}")
+        check(asText(row["tz"]) == "+00:00" and row["drift"] == 0, f"the session clock is not UTC: {row}")
         return "time_zone +00:00, NOW() = UTC_TIMESTAMP()"
 
     def seed(client, state):
@@ -242,6 +247,7 @@ def steps():
         return f"taken: the squat now targets {target} lb"
 
     def delete(client, state):
+        # Withdrawing the step-up rests on the crown step's 105 lb staying under the accepted 110 lb target.
         t, ids = state["user"]["token"], state["ids"]
         saved = call(client, "POST", f"{R}/workouts", workout(today - timedelta(days=1), state["a"],
                      ids["Smoke_Squat"], state["squatItem"], [(state["target"], 5)] * 2), token=t)["data"]

@@ -2,6 +2,7 @@
 docs/api.md's shapes before it meets plutus."""
 import importlib.util
 import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -103,7 +104,7 @@ def test_theSweepRemovesWhatAnEarlierRunLeft(live, base):
 
 
 def test_whenTheSuggestedStartersExercisesAreAllMissingItMakesASmallProgramItself(live, base, monkeypatch):
-    # The fixture's catalog does hold part of Foundations (see the test above), so the fallback is forced here.
+    # The fixture's catalog does hold part of Foundations (see the test for the stub's own starters), so the fallback is forced here.
     original = stub.filled
 
     def empty(who, starter):
@@ -138,3 +139,58 @@ def test_aUsernameThatIsNotTheChecksIsRefusedBeforeAnyRequest(live):
     assert live.main(["--base", "http://127.0.0.1:1/api/pride", "--username", "owner"], out=lines.append,
                      env={"PRIDE_CHECK_PASSWORD": "long-enough"}) == 2
     assert "claude-check" in lines[-1]
+
+
+def test_aRedirectIsAFailAndTheTokenIsNotSentOnward(live):
+    seen = []
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("X-Session-Token"))
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    target = HTTPServer(("127.0.0.1", 0), Target)
+
+    class Mover(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    mover = HTTPServer(("127.0.0.1", 0), Mover)
+    for one in (target, mover):
+        threading.Thread(target=one.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{mover.server_port}/api/pride"
+        server = live.Server(base)
+        server.token = "secret-token-value"
+        with pytest.raises(live.CheckFailed) as raised:
+            server.raw(base + "/catalog")
+        assert "302" in str(raised.value) and "GET /api/pride/catalog" in str(raised.value)
+        assert "secret-token-value" not in str(raised.value) and "127.0.0.1" not in str(raised.value)
+        code, lines = run(live, base)
+        assert code == 1 and lines[-1].startswith("FAIL ping") and "302" in lines[-1]
+        assert seen == []
+    finally:
+        mover.shutdown()
+        target.shutdown()
+
+
+def test_aStarterWithExercisesMissingFromTheRealCatalogFailsClearly(live, base, monkeypatch):
+    original = stub.filled
+
+    def lacking(who, starter):
+        return {**original(who, starter), "missing": ["Barbell Squat"]}
+
+    monkeypatch.setattr(stub, "filled", lacking)
+    # The fixture catalog is small, so "the real value" is stood in for by the fixture's own bar.
+    monkeypatch.setattr(live, "REAL_CATALOG", 5)
+    code, lines = run(live, base, "--min-exercises", "5")
+    assert code == 1 and lines[-1].startswith("FAIL starters") and "is missing" in lines[-1], lines

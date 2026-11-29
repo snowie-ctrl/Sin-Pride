@@ -40,17 +40,19 @@ def database():
     the route commits, and whatever is still open when the request ends is rolled back so its locks are let go.
     The connection is always closed."""
     conn = DBUtils.initConnection(DB_NAME)
-    utc(conn)
-    conn.autocommit = False
-    cur = conn.cursor(dictionary=True)
+    cur = None
     try:
+        utc(conn)
+        conn.autocommit = False
+        cur = conn.cursor(dictionary=True)
         yield conn, cur
     finally:
         try:
             conn.rollback()
         finally:
             try:
-                cur.close()
+                if cur is not None:
+                    cur.close()
             finally:
                 conn.close()
 

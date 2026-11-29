@@ -8,10 +8,11 @@ afterwards. Never deployed. Run it on the LAN base first (signing up), then thro
     server\\.venv\\Scripts\\python.exe server\\liveCheck.py --base <public base> --username claude-check --outside
 
 A base ends in /api/pride. The password comes from PRIDE_CHECK_PASSWORD and, with --sign-up, the login key from
-PRIDE_CHECK_KEY; after a run that signed up, rerun without --sign-up (signing up again answers 409
-username_taken). The sweep and the cleanup delete every workout and program the account holds, so the username must
-start with claude-check (--any-username lifts that, for the stub tests only); neither is ever printed, nor is the session token. Prints PASS or FAIL per step and stops at the
-first failure. Whatever happens, every workout and program the account holds is deleted before it signs out, so the
+PRIDE_CHECK_KEY; neither is ever printed, nor is the session token. After a run that signed up, rerun without
+--sign-up (signing up again answers 409 username_taken). The sweep and the cleanup delete every workout and program
+the account holds, so the username must start with claude-check (--any-username lifts that, for the stub tests
+only). A redirect is never followed: it is a FAIL. Prints PASS or FAIL per step and stops at the first failure.
+Whatever happens, every workout and program the account holds is deleted before it signs out, so the
 account only ever holds the check's own data. Standard library only.
 """
 import argparse
@@ -50,6 +51,17 @@ def attempt(call, *arguments):
         return None
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A 3xx is never followed: following would send X-Session-Token to wherever Location names, and a redirect to
+    a 404 page could pass the outside step. With no new request, urllib surfaces the 3xx as an HTTPError."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
 class Server:
     """One device talking to one base URL, as the app does: the token once signed in. The fingerprint goes only to
     /auth, in its body."""
@@ -68,9 +80,12 @@ class Server:
         if signed and self.token:
             request.add_header("X-Session-Token", self.token)
         try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
+            with OPENER.open(request, timeout=30) as answer:
                 return answer.status, answer.headers.get("Content-Type", ""), answer.read()
         except urllib.error.HTTPError as error:
+            if 300 <= error.code < 400:
+                raise CheckFailed(f"{method} {url[len(self.root):] or '/'} gave {error.code}, a redirect: "
+                                  f"a redirect is never followed")
             return error.code, error.headers.get("Content-Type", ""), error.read()
         except (urllib.error.URLError, OSError) as error:
             raise CheckFailed(f"{method} {url[len(self.root):] or '/'} reached nothing: "
@@ -183,7 +198,8 @@ def steps(args, password, key):
             # The suggested starter's first routine has no exercises here: only a small catalog (the stub's
             # fixture) does that. On the real import it is a defect, so it is only tolerated when --min-exercises
             # was lowered.
-            check(args.min_exercises < REAL_CATALOG, f"{pick['key']}'s first routine has no exercises in the real catalog")
+            check(args.min_exercises < REAL_CATALOG,
+                  f"{pick['key']}'s first routine has no exercises in the real catalog")
             program = s.post("/programs", {"title": "claude-check program"})["data"]
             program = s.post("/routines", {"programId": program["id"], "title": "Day one"})["data"]
             program = s.post("/routine-items", {"routineId": program["routines"][0]["id"],
