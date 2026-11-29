@@ -14,11 +14,16 @@ The design is in `docs/superpowers/specs/`, and the API contract in `docs/api.md
 
 | Part | What it is | State |
 |---|---|---|
-| 1. Training | Exercise catalog, guided start, programs in rotation, workout log, progress, progression suggestions (desktop) | Milestone 3 of 4 built |
+| 1. Training | Exercise catalog, guided start, programs in rotation, workout log, progress, progression suggestions (desktop) | Milestone 4 of 4: rollout |
 | 2. Gym companion | The iOS app that runs a workout set by set | Planned |
 | 3. Nutrition and body | Macro targets, food logging, body weight | Planned |
 | 4. The watcher | Gentle, rule-based nudges | Planned |
 | 5. Through the door | Linking Gluttony: meals made there, recipe suggestions to meet targets | Planned |
+
+## Running it
+
+The server's files and the rollout's steps on plutus are in `server/README.md`. The desktop app is packaged for
+Windows with `powershell -File app/release.ps1` (see `app/README.md`); the package never carries a `secrets.json`.
 
 ## Credits
 

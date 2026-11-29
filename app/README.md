@@ -12,6 +12,16 @@ Qt 6.11 (MSVC 2022 64-bit), C++17 and QML. The foundations (`api/`, `services/Ac
 
 Paths default to the owner's machine; `PRIDE_QT`, `PRIDE_QT_TOOLS` and `PRIDE_VCVARS` override them.
 
+## Release
+
+    powershell -File app/release.ps1
+
+builds the Release app and writes `app\build\Pride-1.0-windows-x64.zip`: `Pride.exe` with its Qt, the MSVC runtime, and
+`config\secrets.example.json`. Then it checks the package: the files it must carry, and a run on the seeded stub with
+no Qt on its PATH. `-SkipCheck` packages without that run. `config\secrets.json` never travels: the script refuses to
+package one, so each install brings its own (copy the example and fill in `apiBase` and `lanApiBase`). The rollout's
+steps are in `server/README.md`.
+
 ## Running against the stub
 
 `app/tests/stub/stub_server.py` imitates `docs/api.md` on `127.0.0.1:5089`. Sign in as `stub` / `stub-password`, or

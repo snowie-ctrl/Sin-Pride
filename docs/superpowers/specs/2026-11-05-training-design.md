@@ -490,6 +490,16 @@ schema items must be settled before milestone 4 loads it.
   row shows (`/today` gained `measure`, `last`, `suggestion` and `crowns`).
 - Today says "changed elsewhere" itself, not only Programs.
 
+**Settled in milestone 4:**
+- The importer refuses a redirect from the admin route.
+- Every database connection sets UTC (`SET time_zone = '+00:00'`).
+- Session tokens are stored hashed (SHA-256).
+- Crowns use a pre-grouped index instead of a pass over all rows per workout.
+- A hidden exercise is left out of the Log a workout draft (the draft's `leftOut`).
+- The device fingerprint goes only to sign-in; the app sends no `X-Device-Fingerprint` header on other requests.
+- The real-MySQL smoke test (`server/prideSmoke.py`) covers milestone 3's SQL.
+- The release package refuses to carry a `secrets.json`.
+
 **Milestone 4 (rollout):**
 - The real-MySQL smoke test also covers milestone 3's SQL: `GET /workouts`' GROUP BY, the `ON DELETE SET NULL` of
   `Suggestions.BasedOnWorkoutID` (a deleted workout's step-up is withdrawn), and the cascade from `WorkoutExercises`

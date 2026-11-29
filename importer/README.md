@@ -20,6 +20,19 @@ file has changed shape, a picture is not a JPEG, or more than 10% of the catalog
 Exit codes: 0 done or a dry run, 2 the upstream shape or a non-JPEG picture, 3 the hide guard, 4 publishing asked for
 but not configured, 5 the server refused or failed, 6 fetching failed.
 
+## First real import
+
+Done once, on the rollout's step 9 (`server/README.md`), after the server's routes are registered and before any app is
+pointed at the server: an empty catalog answer replaces the app's copy.
+
+1. Copy `.env.example` to `.env` and fill `ADMIN_BASE` (the server's LAN base, no `/api/pride-admin` on the end)
+   and `ADMIN_TOKEN` (the token in the server's `prideAdminConfig.json`). Leave `PUBLISH=dry`.
+2. A dry run: `importer\.venv\Scripts\python.exe importer\main.py`. Read the report: on the first import it should
+   say 876 exercises added, none changed, none hidden, and 1721 pictures. Nothing is sent.
+3. Set `PUBLISH=on` and run once. Pictures go first, then the catalog as one batch (about 3 MB). A second run should
+   report nothing to change.
+4. If a bad picture was cached, delete `importer/cache/` and run again.
+
 ## Moving the pin
 
 Read what changed upstream between the pinned commit and the new one, update `commit` in `sources.json`, run a dry
