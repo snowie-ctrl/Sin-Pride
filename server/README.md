@@ -57,8 +57,8 @@ Each step waits for the owner's go-ahead at the time. "Claude" steps run from th
 typed by the owner on plutus.
 
 1. **Check what is there (Claude, read only).** `DBUtils.py` maps `"pride"` to `prideDB`, the way it maps the
-   other apps' names (if not, the owner adds it), and how it hands out connections. The venv's Python version:
-   `/database/venv/bin/python -V` (the server code needs 3.9+). `Caduceus.py` registers blueprints in `try:` blocks
+   other apps' names (if not, the owner adds it), and how it hands out connections, and which MySQL user and host it connects as (step 3's GRANT must name that user
+   and that host). The venv's Python version: `/database/venv/bin/python -V` (the server code needs 3.9+). `Caduceus.py` registers blueprints in `try:` blocks
    and sets no `MAX_CONTENT_LENGTH` that would refuse a 5000-exercise import (about 3 MB). The nginx site file's
    `listen` and upstream. No `util/pride*` files yet.
 2. **Copy the files (Claude).** From the reviewed branch, make a tar of the server files, unpack it on plutus, copy
@@ -67,10 +67,11 @@ typed by the owner on plutus.
        git -c core.autocrlf=false archive -o pride-m4.tar HEAD:server prideAdminRoutes.py prideRoutes.py prideUserRoutes.py prideLogRoutes.py prideSession.py prideCatalog.py prideChecks.py prideRules.py prideHistory.py prideStarters.py prideSmoke.py starters schema.sql prideAdminConfig.example.json
        mkdir -p /tmp/pride-m4 && tar -xf pride-m4.tar -C /tmp/pride-m4
 
-   (`core.autocrlf=false` keeps the LF endings.) Copy the `.py` files and `starters/` into `/database/API/util/`,
+   (`core.autocrlf=false` keeps the LF endings.) Send the tar to plutus with `scp pride-m4.tar <you>@plutus:/tmp/`, then
+   unpack it there (the `tar -xf` line, run on plutus). Copy the `.py` files and `starters/` into `/database/API/util/`,
    then `/database/venv/bin/python -m py_compile` each `.py`.
 3. **Databases (owner).** `sudo mysql -e "CREATE DATABASE prideDB CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"`
-   and `sudo mysql -e "GRANT ALL ON prideDB.* TO '<the API user>'@'localhost'"`; the same for `pride_smoke`; then
+   and `sudo mysql -e "GRANT ALL ON prideDB.* TO '<the API user>'@'<that host>'"`; the same for `pride_smoke`; then
    `sudo mysql pride_smoke < /tmp/pride-m4/schema.sql`.
 4. **Smoke test (Claude).** `cd /database/API && /database/venv/bin/python -m util.prideSmoke --database pride_smoke`,
    every line PASS (18 steps). Then (owner) `sudo mysql -e "DROP DATABASE pride_smoke"`, pass or fail. A FAIL is
