@@ -1,5 +1,5 @@
 """Workouts against docs/api.md and plan decisions 1-7: save, resend, edit, delete, the history, the draft."""
-from datetime import date
+from datetime import date, datetime
 
 from conftest import UID
 from logSamples import (ACTIVE, CID, ITEM, LOCK, PROFILE, ROUTINES, TOP, answered, loggedRow, setRow,
@@ -193,3 +193,25 @@ def test_theDraftNeedsTheRoutineAndOnlyTheirs(userClient, useDb):
     assert answer.status_code == 400 and answer.get_json()["field"] == "routineId"
     useDb(fetchone=[None])
     assert userClient.get(f"{A}/workouts/draft?routineId=50").status_code == 404
+
+
+def test_aHiddenExerciseIsLeftOutOfTheDraftAndCounted(userClient, useDb):
+    hidden = {**ITEM, "ItemID": 501, "ExerciseID": 13, "RemovedAt": datetime(2026, 11, 20, 9, 0)}
+    useDb(fetchone=[{"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
+          fetchall=[[ITEM, hidden], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
+    data = userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]
+    assert [i["id"] for i in data["items"]] == [500] and data["leftOut"] == 1
+
+
+def test_aDraftWithNothingHiddenLeavesNothingOut(userClient, useDb):
+    useDb(fetchone=[{"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
+          fetchall=[[ITEM], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
+    assert userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]["leftOut"] == 0
+
+
+def test_aRoutineOfOnlyHiddenExercisesHasAnEmptyDraft(userClient, useDb):
+    conn = useDb(fetchone=[{"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
+                 fetchall=[[{**ITEM, "RemovedAt": datetime(2026, 11, 20, 9, 0)}]])
+    data = userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]
+    assert data["items"] == [] and data["leftOut"] == 1
+    assert len(conn.cur.executed) == 2

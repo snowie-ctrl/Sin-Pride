@@ -99,6 +99,15 @@ TestCase {
             verify(Words.fieldProblem(field).length > 0, field)
     }
 
+    function test_logLeftOut() {
+        compare(Words.logLeftOut(1), "1 exercise in this routine has left the catalog, so it isn't here. Swap it in the routine editor.")
+        compare(Words.logLeftOut(2), "2 exercises in this routine have left the catalog, so they aren't here. Swap them in the routine editor.")
+        const banned = ["missed", "fail", "guilt", "lazy", "should have", "behind", "skip a day", "late", "overdue"]
+        for (const n of [1, 2])
+            for (const word of banned)
+                verify(Words.logLeftOut(n).toLowerCase().indexOf(word) < 0)
+    }
+
     function test_loggingWords() {
         compare(Words.logDay("2026-11-17", "2026-11-17"), "Today · Tue 17 Nov")
         compare(Words.logDay("2026-11-16", "2026-11-17"), "Yesterday · Mon 16 Nov")

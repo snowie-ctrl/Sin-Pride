@@ -410,6 +410,11 @@ export function logSummary(sets, exercises) {
 export const logEmpty = "A free workout. Add the exercises you did."
 export const logLoading = "Laying out your sets…"
 export const logUnavailable = "That routine's sets can't be loaded right now."
+export function logLeftOut(n) {
+    return n === 1
+        ? "1 exercise in this routine has left the catalog, so it isn't here. Swap it in the routine editor."
+        : n + " exercises in this routine have left the catalog, so they aren't here. Swap them in the routine editor."
+}
 export const workoutNote = "A note on this workout (optional)"
 export function suggestedNext(p) { return `Suggested next: ${p}` }
 export const removeExercise = "Remove this exercise"

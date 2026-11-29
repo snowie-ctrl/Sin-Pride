@@ -707,6 +707,27 @@ private slots:
         QTRY_COMPARE(countVisible("setChip"), 1);
     }
 
+    void aHiddenExerciseLeftOutOfTheDraftIsSaidSo()
+    {
+        server->responses[path("/today")] = todayJson(curlItemWithLast());
+        server->responses[path("/workouts/draft")] =
+            QByteArray(R"({"status":"ok","data":{"routineId":51,"title":"Lower","programId":5,"leftOut":1,"items":)")
+            + curlItemWithLast() + "}}";
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_VERIFY(findVisible("logLeftOut"));
+        QCOMPARE(find("logLeftOut")->property("text").toString(),
+                 QStringLiteral("1 exercise in this routine has left the catalog, so it isn't here. Swap it in the routine editor."));
+        QCOMPARE(countVisible("logCard"), 1);
+    }
+
+    void aDraftWithNothingLeftOutSaysNothing()
+    {
+        startLogging();
+        QVERIFY(!findVisible("logLeftOut"));
+    }
+
     void theLogPageFillsFromTheDraft()
     {
         startLogging();

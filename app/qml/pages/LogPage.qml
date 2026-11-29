@@ -292,6 +292,16 @@ Rectangle {
                 ActionButton { text: Words.tryAgain; onClicked: Workouts.startNew(Workouts.routineId) }
             }
             Text {
+                objectName: "logLeftOut"
+                visible: !root.past && !Workouts.draftLoading && (Workouts.draft.leftOut || 0) > 0
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: Words.logLeftOut(Workouts.draft.leftOut || 0)
+                color: Preferences.textSecondary
+                font.family: Preferences.appFont
+                font.pixelSize: Preferences.fontSizeBody
+            }
+            Text {
                 objectName: "logEmpty"
                 visible: root.filled && !root.past && root.cards.length === 0
                 text: Words.logEmpty
