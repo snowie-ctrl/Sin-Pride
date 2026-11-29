@@ -1,0 +1,91 @@
+"""prideSmoke's own guard rails (its steps run only on plutus, against real MySQL)."""
+import pytest
+
+from conftest import loadModule
+
+
+@pytest.fixture
+def smoke():
+    return loadModule("prideSmoke")
+
+
+@pytest.mark.parametrize("name", ["pride", "prideDB", "pride_smoke; DROP", "", None, "gluttony_smoke`"])
+def test_onlyAScratchDatabaseNamedSmokeIsAccepted(smoke, name):
+    with pytest.raises(ValueError, match="smoke"):
+        smoke.scratchConnections(name, lambda n: None)
+
+
+def test_everyConnectionIsSwitchedToTheScratchDatabase(smoke):
+    used = []
+
+    class Cur:
+        def execute(self, sql):
+            used.append(sql)
+
+        def close(self):
+            pass
+
+    class Conn:
+        def cursor(self):
+            return Cur()
+
+    connect = smoke.scratchConnections("pride_Smoke", lambda n: Conn())
+    connect("pride")
+    assert used == ["USE `pride_Smoke`"]
+
+
+def test_theRunStopsAtTheFirstFailureAndSaysWhich(smoke, monkeypatch):
+    ran, printed = [], []
+
+    def passing(client, state):
+        ran.append("one")
+        return "fine"
+
+    def failing(client, state):
+        ran.append("two")
+        raise smoke.SmokeFailed("broke")
+
+    def never(client, state):
+        ran.append("three")
+        return "?"
+
+    monkeypatch.setattr(smoke, "steps", lambda: [("one", passing), ("two", failing), ("three", never)])
+    assert smoke.runSteps(object(), out=printed.append) is False
+    assert ran == ["one", "two"]
+    assert printed == ["PASS one: fine", "FAIL two: broke"]
+
+
+def test_anUnexpectedErrorIsAFailLineToo(smoke, monkeypatch):
+    printed = []
+
+    def boom(client, state):
+        raise KeyError("data")
+
+    monkeypatch.setattr(smoke, "steps", lambda: [("one", boom)])
+    assert smoke.runSteps(object(), out=printed.append) is False
+    assert printed == ["FAIL one: KeyError: 'data'"]
+
+
+def test_theStepsAreTheOnesTheReadmeLists(smoke):
+    assert [name for name, _ in smoke.steps()] == smoke.STEP_NAMES == [
+        "timezone", "seed", "signup", "tokens", "catalog", "program", "today", "log", "crown", "list", "edit",
+        "records", "accept", "delete", "hidden", "own", "stranger", "signout"]
+
+
+def test_theSmokeBatchPassesTheImportChecks(smoke):
+    # The same check the admin route runs, so a seed refusal on plutus can only mean the database, not the batch.
+    catalog = loadModule("prideCatalog")
+    batch = smoke.batch()
+    assert batch["source"] == "smoke" and len(batch["exercises"]) == 11
+    assert catalog.batchProblem(batch) is None
+    assert catalog.batchProblem(smoke.batch(leaveOut={"Smoke_Press"})) is None
+
+
+def test_hidingTheSecondBatchsOneExerciseStaysUnderTheGuard(smoke):
+    catalog = loadModule("prideCatalog")
+    assert 1 <= catalog.HIDE_GUARD * len(smoke.batch()["exercises"])
+
+
+def test_mainRefusesARealDatabaseBeforeTouchingAnything(smoke):
+    with pytest.raises(ValueError, match="smoke"):
+        smoke.main(["--database", "pride"])
