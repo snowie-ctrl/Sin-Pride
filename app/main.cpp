@@ -114,6 +114,23 @@ int main(int argc, char *argv[])
                          Qt::SingleShotConnection);
     }
 
+    // Dev affordances for Log a workout: PRIDE_START_LOG=<routine id> (0 for a free workout) starts a new log of that
+    // routine once signed in, and PRIDE_START_WORKOUT=<id> opens a past workout for editing; both land on the Log
+    // page. Nothing happens unless a variable is set.
+    const QString startLog = qEnvironmentVariable("PRIDE_START_LOG");
+    const int startWorkout = qEnvironmentVariableIntValue("PRIDE_START_WORKOUT");
+    if (!startLog.isEmpty() || startWorkout > 0) {
+        nav.setStartPage(QStringLiteral("log-page"));
+        QObject::connect(&session, &Session::loginSucceeded, &workouts,
+                         [&workouts, startLog, startWorkout]() {
+                             if (startWorkout > 0)
+                                 workouts.open(startWorkout);
+                             else
+                                 workouts.startNew(startLog.toInt());
+                         },
+                         Qt::SingleShotConnection);
+    }
+
     // A known device signs itself in; otherwise the sign-in page asks.
     session.identifyDevice();
 

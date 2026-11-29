@@ -19,7 +19,13 @@
 #   grab.ps1 -Out routine.png -Seed -Page routine-page -Program 1013 -Routine 1014   (a routine's editor; the ids
 #                                                                are what -Seed makes on the snapshot catalog;
 #                                                                the fixture's are 1003 and 1004)
-#   grab.ps1 -Out intro.png -Intro                              (the intro's welcome)
+#   grab.ps1 -Out log.png -Seed -Log <routine id>               (Log a workout, filled from that routine; the Lower
+#                                                                routine's id is in GET /routines on the seeded stub)
+#   grab.ps1 -Out log-free.png -Seed -Log 0                     (a free workout)
+#   grab.ps1 -Out edit.png -Seed -Workout <workout id>          (a past workout open for editing)
+#   grab.ps1 -Out result.png -Seed -Log <id> -Click "<x>,<y>"   (the result card: click Save workout)
+#   grab.ps1 -Out progress.png -Seed -Page progress-page        (Progress)
+#   grab.ps1 -Out intro.png -Intro                             (the intro's welcome)
 #   grab.ps1 -Out settings.png -Seed -Page settings-page        (Settings)
 param(
     [Parameter(Mandatory = $true)][string]$Out,
@@ -27,6 +33,8 @@ param(
     [int]$Exercise = 0,
     [int]$Program = 0,
     [int]$Routine = 0,
+    [int]$Workout = 0,
+    [string]$Log = '',
     [string]$Text = '',
     [int]$Delay = 8000,
     [string]$Click = '',
@@ -105,6 +113,8 @@ try {
         $env:PRIDE_START_PAGE     = 'catalog-page'
         $env:PRIDE_START_EXERCISE = ''
         $env:PRIDE_START_TEXT     = ''
+        $env:PRIDE_START_LOG      = ''
+        $env:PRIDE_START_WORKOUT  = ''
         $env:PRIDE_CLICK          = ''
         $env:PRIDE_GRAB           = Join-Path $scratch 'first-run.png'
         $env:PRIDE_GRAB_DELAY     = '6000'
@@ -118,6 +128,8 @@ try {
     $env:PRIDE_START_TEXT     = $Text
     $env:PRIDE_START_PROGRAM  = if ($Program) { "$Program" } else { '' }
     $env:PRIDE_START_ROUTINE  = if ($Routine) { "$Routine" } else { '' }
+    $env:PRIDE_START_LOG      = $Log
+    $env:PRIDE_START_WORKOUT  = if ($Workout) { "$Workout" } else { '' }
     $env:PRIDE_GRAB           = $outFile
     $env:PRIDE_GRAB_DELAY     = "$Delay"
     $env:PRIDE_CLICK          = $Click

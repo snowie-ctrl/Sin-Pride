@@ -483,12 +483,19 @@ schema items must be settled before milestone 4 loads it.
 - The Catalog page waits for its first answer before saying an exercise is not on the device, the tile caption no
   longer starts with " · ", and Ctrl+K's list follows changes to the catalog.
 
-**Milestone 3:**
-- `Suggestions.ProposedRepsMin/Max` have no range `CHECK`; add it before the schema is loaded.
-- Today's rows gain last time's sets and open suggestions, the card gains Log this workout, and the crowns row appears (`/today` gains `last`, `suggestion` and `crowns`).
-- Today's 'changed elsewhere' notice (`Programs.goneNotice`) waits until the Programs page shows it.
+**Settled in milestone 3:**
+- `Suggestions`' proposals have range CHECKs, and a routine item is logged at most once a workout (unique
+  `(WorkoutID, ItemID)`).
+- Today's rows carry last time's sets and their open suggestion, the card has Log this workout, and the recent crowns
+  row shows (`/today` gained `measure`, `last`, `suggestion` and `crowns`).
+- Today says "changed elsewhere" itself, not only Programs.
 
 **Milestone 4 (rollout):**
+- The real-MySQL smoke test also covers milestone 3's SQL: `GET /workouts`' GROUP BY, the `ON DELETE SET NULL` of
+  `Suggestions.BasedOnWorkoutID` (a deleted workout's step-up is withdrawn), and the cascade from `WorkoutExercises`
+  to `WorkoutSets` on an edit.
+- Records and crowns are worked out from all of a person's sets on every `/today` and `/records`. Fine for years of
+  one person's training; if it ever shows, cache the rows per person, never the records.
 - A real-MySQL smoke test and one live `GET /catalog`: the server's SQL has only met the test fake.
 - Run the first real import before any app is pointed at the live server: an empty catalog answer
   (`version: null`) replaces the app's copy.

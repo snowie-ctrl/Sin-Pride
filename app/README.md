@@ -38,10 +38,11 @@ beside its scratch folder, not inside it.
 The stub imports `server/`'s checks, rules and starters, so it refuses and answers as the server does. Its switches
 are environment variables (`grab.ps1` has a switch for each):
 
-- `STUB_SEED=1`: the reader starts with the Upper/Lower starter adopted, four days a week, the intro done and one
-  workout on the Monday of the current week.
+- `STUB_SEED=1`: the reader starts with the Upper/Lower starter adopted, four days a week, the intro done, and nine
+  workouts over the four weeks before this one and this week's Monday: crowns, an open step-up and a stall.
 - `STUB_INTRO=1`: the reader's intro is pending, so the app opens it.
-- `STUB_TODAY=<YYYY-MM-DD>`: the day `STUB_SEED`'s workout is placed by, instead of the real today.
+- `STUB_TODAY=<YYYY-MM-DD>`: the stub's own today, where `STUB_SEED` places its workouts (a workout may be logged up
+  to the day after it).
 
 ## Screenshots
 
@@ -49,6 +50,7 @@ are environment variables (`grab.ps1` has a switch for each):
     powershell -File app/tests/stub/grab.ps1 -Out exercise.png -Fixture -Exercise 1
     powershell -File app/tests/stub/grab.ps1 -Out today.png -Seed -Page today-page
     powershell -File app/tests/stub/grab.ps1 -Out routine.png -Seed -Page routine-page -Program 1013 -Routine 1014
+    powershell -File app/tests/stub/grab.ps1 -Out progress.png -Seed -Page progress-page
     powershell -File app/tests/stub/grab.ps1 -Out intro.png -Intro
 
 The app's own hooks behind these are `PRIDE_START_PAGE`, `PRIDE_START_EXERCISE`, `PRIDE_START_PROGRAM` and
