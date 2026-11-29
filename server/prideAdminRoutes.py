@@ -66,6 +66,7 @@ def body():
 @contextmanager
 def database():
     conn = DBUtils.initConnection(DB_NAME)
+    session.utc(conn)
     conn.autocommit = False
     cur = conn.cursor(dictionary=True)
     try:

@@ -27,12 +27,19 @@ def fail(message, code, status="error"):
     return jsonify({"status": status, "message": message}), code
 
 
+def utc(conn):
+    """Moments are written and read as UTC (labelled Z in answers, compared with NOW() for sessions), so every
+    connection's clock is UTC whatever plutus's own time zone is (carried from milestone 1)."""
+    conn.cmd_query("SET time_zone = '+00:00'")
+
+
 @contextmanager
 def database():
     """A connection and dictionary cursor for one request, always in a transaction: nothing is committed unless
     the route commits, and whatever is still open when the request ends is rolled back so its locks are let go.
     The connection is always closed."""
     conn = DBUtils.initConnection(DB_NAME)
+    utc(conn)
     conn.autocommit = False
     cur = conn.cursor(dictionary=True)
     try:

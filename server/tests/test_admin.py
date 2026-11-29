@@ -45,6 +45,12 @@ def test_aRequestThroughTheTunnelIsRefusedEvenWithTheToken(adminClient, useDb):
 
 # ---- state and pictures ----
 
+def test_theAdminConnectionRunsOnUtcToo(adminClient, useDb):
+    conn = useDb(fetchone=[{"Version": "b" * 40}], fetchall=[[]])
+    assert adminClient.get(f"{B}/state").status_code == 200
+    assert conn.setup == ["SET time_zone = '+00:00'"]
+
+
 def test_stateListsEveryCatalogRow(adminClient, useDb):
     from datetime import datetime
     useDb(fetchone=[{"Version": "b" * 40}],

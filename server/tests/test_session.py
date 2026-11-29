@@ -79,3 +79,11 @@ def test_theDatabaseIsPrides(sessions, useDb):
         cur.execute("SELECT 1")
         cur.fetchone()
     assert conn.rollbacks == 1 and conn.closed
+
+
+def test_everyConnectionRunsOnUtc(sessions, useDb):
+    conn = useDb(fetchone=[None])
+    with sessions.database() as (_, cur):
+        cur.execute("SELECT 1")
+        cur.fetchone()
+    assert conn.setup == ["SET time_zone = '+00:00'"]
