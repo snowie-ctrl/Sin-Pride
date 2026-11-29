@@ -275,6 +275,21 @@ private slots:
         QCOMPARE(unconfigured.pictureUrl("0123456789abcdef0123.jpg"), QString());
     }
 
+    void noRequestCarriesTheFingerprint()
+    {
+        // The fingerprint signs a device in; it goes only in /auth's and /device/identify's bodies, never as a
+        // header on every request (carried from milestone 1).
+        FakeServer server;
+        Api api;
+        api.setBases(QString(), baseOf(server));
+        api.setSessionToken("tok");
+        bool done = false;
+        api.get("/catalog", QUrlQuery(), [&](const Api::Result &) { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(server.heads.last().contains("X-Session-Token: tok"));   // the head is the one we think it is
+        QVERIFY(!server.heads.last().toLower().contains("fingerprint"));
+    }
+
     void putAndDeleteGoWithTheirMethods()
     {
         FakeServer server;

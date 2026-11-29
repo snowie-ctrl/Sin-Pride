@@ -1,4 +1,4 @@
-// Copied from Gluttony app/api/Api.h at c1ed705; put and del; pictureUrl names a picture by its content.
+// Copied from Gluttony app/api/Api.h at c1ed705; put and del; pictureUrl names a picture by its content; no X-Device-Fingerprint header (Pride's server never reads it).
 #pragma once
 
 #include <QJsonArray>
@@ -123,7 +123,6 @@ private:
 
     QNetworkAccessManager m_network;
     QString m_sessionToken;
-    QString m_fingerprint;
 
     QString m_lanBase;
     QString m_publicBase;

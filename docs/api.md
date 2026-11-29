@@ -13,7 +13,7 @@ to 3's routes are below; each later milestone adds its own.
 - Every route needs the header `X-Session-Token` except `GET /ping`, `POST /auth` and `POST /device/identify`.
   Without a live session: `401 {"status":"error","message":"not signed in"}`, which the app takes as "signed out".
 - The server keeps only a token's SHA-256; the token itself exists only on the device.
-- The app also sends `X-Device-Fingerprint` (SHA-256 of the machine id) on every request.
+- The device fingerprint (SHA-256 of the machine id) is sent only in the bodies of `POST /auth` and `POST /device/identify`; it signs the device in, so a client should send it only over HTTPS where it can (the iOS app always does).
 - `POST /auth` allows 5 attempts a minute and `POST /device/identify` 10, per caller: `429 "too many attempts"`.
 - A 5xx through the tunnel is `{"status":"error","message":"server error"}`; at home it names the cause.
 - Dates are ISO 8601; moments are UTC with a `Z`.
