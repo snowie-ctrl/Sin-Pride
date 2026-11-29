@@ -1,4 +1,6 @@
 """prideRules' planning rules against spec §5 and plan decision 22: tables, one row per case."""
+import random
+import time
 from datetime import date, timedelta
 
 import pytest
@@ -409,3 +411,67 @@ def test_aStepUpReplacesAnOpenStall():
     withdraw, create = rules.suggestionFor(item(), flat(4) + session(5, date(2026, 10, 5), TOP), LB,
                                            [made("stall", 4, id=9)])
     assert withdraw == [9] and create["kind"] == "increase"
+
+
+def history(workouts, exercises=(12, 13, 14), seed=5):
+    """A long, varied history: each workout logs every exercise, some sets warm-ups, weights wandering."""
+    rnd = random.Random(seed)
+    rows = []
+    for w in range(1, workouts + 1):
+        day = date(2020, 1, 1) + timedelta(days=w // 2)
+        for order, exercise in enumerate(exercises):
+            for setNo in range(1, 4):
+                rows.append(row(w, day, setNo, exercise=exercise, item=None, order=order,
+                                weight=rnd.choice((95, 100, 105, 110, 100)), reps=rnd.choice((5, 8, 10, 12)),
+                                warmup=setNo == 1 and rnd.random() < 0.3, created=w % 2))
+    return rows
+
+
+def bruteCrowns(workoutId, rows, measures, units):
+    """crownsOf as milestone 3 wrote it: every comparison over all rows."""
+    mine = [r for r in rows if r["workoutId"] == workoutId]
+    if not mine:
+        return []
+    place = rules.when(mine[0])
+    out = []
+    for exerciseId in dict.fromkeys(r["exerciseId"] for r in sorted(mine, key=lambda r: (r["order"], r["setNo"]))):
+        here = [r for r in mine if r["exerciseId"] == exerciseId]
+        before = [r for r in rows if r["exerciseId"] == exerciseId and rules.when(r) < place]
+        if not before:
+            continue
+        for kind in rules.RECORD_KINDS[measures[exerciseId]]:
+            top, prior = rules._best(here, kind), rules._best(before, kind)
+            if top is not None and prior is not None and top[0] > prior[0] + 1e-9:
+                out.append({"exerciseId": exerciseId, **rules._recordJson(kind, top[1], units)})
+    return out
+
+
+def test_theIndexGivesTheSameCrownsAsComparingEveryRow():
+    rows = history(120)
+    measures = {12: "weight_reps", 13: "weight_reps", 14: "reps"}
+    index = rules.CrownIndex(rows)
+    for workoutId in range(1, 121):
+        assert rules.crownsOf(workoutId, rows, measures, "lb", index) == bruteCrowns(workoutId, rows, measures, "lb")
+        assert rules.crownsOf(workoutId, rows, measures, "kg") == bruteCrowns(workoutId, rows, measures, "kg")
+
+
+def test_anEditedOldWorkoutIsStillJudgedOnlyAgainstWhatCameBefore():
+    rows = (lifts(1, D1, (100, 5)) + lifts(2, D2, (110, 5), created=1) + lifts(3, D2, (120, 5), created=2))
+    index = rules.CrownIndex(rows)
+    assert [c["kind"] for c in rules.crownsOf(2, rows, {12: "weight_reps"}, "lb", index)] == ["heaviest", "e1rm"]
+
+
+def test_yearsOfHistoryStayQuickOnToday():
+    # Five years of four workouts a week, six exercises, four sets: ~25,000 rows, and no crown in the newest
+    # workouts, so latestCrowns walks the whole history (the worst case).
+    rows = history(1040, exercises=(12, 13, 14, 15, 16, 17))
+    for r in rows:
+        if r["workoutId"] > 1:
+            r["weight"], r["reps"] = 50, 5
+    measures = {e: "weight_reps" for e in (12, 13, 14, 15, 16, 17)}
+    started = time.perf_counter()
+    rules.latestCrowns(rows, measures, "lb")
+    rules.recordsByExercise(rows, measures, "lb")
+    elapsed = time.perf_counter() - started
+    print(f"scale test: {elapsed:.2f}s")
+    assert elapsed < 2.0

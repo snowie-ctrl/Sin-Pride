@@ -5,6 +5,7 @@ planned day, the week strip); milestone 3 adds records, crowns, chart series and
 logged sets. The stub imports this file too.
 Weekdays are 0 = Monday … 6 = Sunday, as date.weekday() and ProgramDays have them.
 """
+import bisect
 import math
 from datetime import timedelta
 
@@ -162,32 +163,68 @@ def records(rows, measure, units):
     return found
 
 
-def crownsOf(workoutId, rows, measures, units):
+class CrownIndex:
+    """A person's rows grouped once (carried from milestone 3): by workout, and by exercise in time order with the
+    best value so far of each kind, so a crown check is a binary search instead of a pass over every row. Built per
+    request from the rows read; never kept, so nothing about records is ever stored."""
+
+    def __init__(self, rows):
+        self.byWorkout = {}
+        self._rows = {}
+        for r in _inOrder(rows):
+            self.byWorkout.setdefault(r["workoutId"], []).append(r)
+            self._rows.setdefault(r["exerciseId"], []).append(r)
+        self._places = {e: [when(r) for r in rs] for e, rs in self._rows.items()}
+        self._running = {}
+
+    def bestBefore(self, exerciseId, kind, place):
+        """The best value of a kind among the exercise's sets logged before `place`, or None."""
+        rows = self._rows.get(exerciseId, [])
+        count = bisect.bisect_left(self._places.get(exerciseId, []), place)
+        if count == 0:
+            return None
+        key = (exerciseId, kind)
+        if key not in self._running:
+            running, top = [], None
+            for r in rows:
+                value = setValue(kind, r)
+                if value is not None and (top is None or value > top + 1e-9):
+                    top = value
+                running.append(top)
+            self._running[key] = running
+        return self._running[key][count - 1]
+
+    def anyBefore(self, exerciseId, place):
+        return bisect.bisect_left(self._places.get(exerciseId, []), place) > 0
+
+
+def crownsOf(workoutId, rows, measures, units, index=None):
     """The New crowns a workout earned (plan decision 12): for each exercise it logged and each kind of record, its
     best set beats every set logged before it. Before means an earlier place in time, so an edit of an old workout
     is judged against what came before it, never after. An exercise's first workout has nothing to beat."""
-    mine = [r for r in rows if r["workoutId"] == workoutId]
+    index = index or CrownIndex(rows)
+    mine = index.byWorkout.get(workoutId, [])
     if not mine:
         return []
     place = when(mine[0])
     crowns = []
     for exerciseId in dict.fromkeys(r["exerciseId"] for r in sorted(mine, key=lambda r: (r["order"], r["setNo"]))):
-        here = [r for r in mine if r["exerciseId"] == exerciseId]
-        before = [r for r in rows if r["exerciseId"] == exerciseId and when(r) < place]
-        if not before:
+        if not index.anyBefore(exerciseId, place):
             continue
+        here = [r for r in mine if r["exerciseId"] == exerciseId]
         for kind in RECORD_KINDS[measures[exerciseId]]:
-            top, prior = _best(here, kind), _best(before, kind)
-            if top is not None and prior is not None and top[0] > prior[0] + 1e-9:
+            top, prior = _best(here, kind), index.bestBefore(exerciseId, kind, place)
+            if top is not None and prior is not None and top[0] > prior + 1e-9:
                 crowns.append({"exerciseId": exerciseId, **_recordJson(kind, top[1], units)})
     return crowns
 
 
 def latestCrowns(rows, measures, units, limit=3):
     """Today's crowns row (spec §6): the latest crowns, newest workout first."""
+    index = CrownIndex(rows)
     found = []
-    for group in reversed(_byWorkout(rows)):
-        found += crownsOf(group[0]["workoutId"], rows, measures, units)
+    for workoutId in reversed(list(index.byWorkout)):
+        found += crownsOf(workoutId, rows, measures, units, index)
         if len(found) >= limit:
             break
     return found[:limit]
@@ -195,13 +232,14 @@ def latestCrowns(rows, measures, units, limit=3):
 
 def recordsByExercise(rows, measures, units):
     """Every logged exercise's records (GET /records), the most recently logged first."""
-    last = {}
+    grouped, last = {}, {}
     for r in rows:
+        grouped.setdefault(r["exerciseId"], []).append(r)
         if r["exerciseId"] not in last or when(r) > last[r["exerciseId"]]:
             last[r["exerciseId"]] = when(r)
     order = sorted(last, key=lambda e: (last[e], e), reverse=True)
     return [{"exerciseId": e, "measure": measures[e], "lastOn": _iso(last[e][0]),
-             "records": records([r for r in rows if r["exerciseId"] == e], measures[e], units)} for e in order]
+             "records": records(grouped[e], measures[e], units)} for e in order]
 
 
 # ---- Charts (plan decision 13) ----
