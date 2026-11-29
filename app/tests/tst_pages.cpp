@@ -530,8 +530,13 @@ private slots:
         server->responses[path("/suggestions/9/accept")] = R"({"status":"ok","data":{"suggestion":{"id":9,"state":"accepted"},"programId":5}})";
         startOnToday();
         QTRY_VERIFY(findVisible("todayTakeIt"));
+        // The reply is parked so the second tap lands while the first request is still in flight; click() waits long
+        // enough for an instant reply to arrive between the taps, which would test nothing.
+        server->holdNext[path("/suggestions/9/accept")] = 1;
         click(find("todayTakeIt"));
         click(find("todayTakeIt"));
+        QTRY_COMPARE(requestsTo("POST", "/suggestions/9/accept").size(), 1);
+        server->releaseHeld();
         QTRY_COMPARE(find("todayNotice")->property("text").toString(), QStringLiteral("Earned it: Barbell Curl goes to 140 lb."));
         QCOMPARE(requestsTo("POST", "/suggestions/9/accept").size(), 1);
     }
