@@ -497,19 +497,16 @@ schema items must be settled before milestone 4 loads it.
 - Crowns use a pre-grouped index instead of a pass over all rows per workout.
 - A hidden exercise is left out of the Log a workout draft (the draft's `leftOut`).
 - The device fingerprint goes only to sign-in; the app sends no `X-Device-Fingerprint` header on other requests.
-- The real-MySQL smoke test (`server/prideSmoke.py`) is written for milestone 3's SQL; it is proven on real MySQL at
-  the rollout, not before.
+- The real-MySQL smoke test (`server/prideSmoke.py`) passed all 18 steps on plutus (2026-11-29), milestone 3's SQL
+  included: `GET /workouts`' GROUP BY, a deleted workout's step-up withdrawn (`ON DELETE SET NULL`), and the cascade
+  from `WorkoutExercises` to `WorkoutSets` on an edit.
+- The first real import ran before any app was pointed at the live server: 876 exercises, 1721 pictures.
+- The live check (`server/liveCheck.py`) passed on the LAN and through the tunnel, a live `GET /catalog` included.
 - The release package refuses to carry a `secrets.json`.
 
-**Milestone 4 (rollout):**
-- The real-MySQL smoke test also covers milestone 3's SQL: `GET /workouts`' GROUP BY, the `ON DELETE SET NULL` of
-  `Suggestions.BasedOnWorkoutID` (a deleted workout's step-up is withdrawn), and the cascade from `WorkoutExercises`
-  to `WorkoutSets` on an edit.
+**Standing notes from milestone 4:**
 - Records and crowns are worked out from all of a person's sets on every `/today` and `/records`. Fine for years of
   one person's training; if it ever shows, cache the rows per person, never the records.
-- A real-MySQL smoke test and one live `GET /catalog`: the server's SQL has only met the test fake.
-- Run the first real import before any app is pointed at the live server: an empty catalog answer
-  (`version: null`) replaces the app's copy.
 - The importer's picture cache keeps any 200 answer; if a bad picture is cached, delete `importer/cache/` and run
   again.
 - The release package carries `secrets.json` beside the exe; it must never be committed.
