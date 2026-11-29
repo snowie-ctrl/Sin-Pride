@@ -124,6 +124,12 @@ TestCase {
         compare(Log.setsLine([lifted(95, 10, true), lifted(135, 12), lifted(135, 12), lifted(135, 11)], "weight_reps"),
                 "135 × 12, 12, 11")
         compare(Log.setsLine([lifted(135, 12), lifted(140, 10)], "weight_reps"), "135 × 12, 140 × 10")
+        // A set entered in the other unit keeps its unit (spec §5); the person's own unit stays bare.
+        const kgSet = { warmup: false, weight: 60, weightUnit: "kg", reps: 8, seconds: null, distance: null, distanceUnit: null }
+        compare(Log.setLabel(kgSet, "weight_reps", "lb"), "60 kg × 8")
+        compare(Log.setLabel(kgSet, "weight_reps", "kg"), "60 × 8")
+        compare(Log.setsLine([kgSet, kgSet, kgSet], "weight_reps", "lb"), "60 kg × 8, 8, 8")
+        compare(Log.setsLine([kgSet, kgSet, kgSet], "weight_reps", "kg"), "60 × 8, 8, 8")
         compare(Log.lastShort({ sets: [lifted(135, 12), lifted(135, 12), lifted(135, 12)] }, "weight_reps"), "3×12")
         compare(Log.lastShort({ sets: [lifted(135, 12), lifted(135, 11)] }, "weight_reps"), "12, 11")
         compare(Log.lastShort(null, "weight_reps"), "")

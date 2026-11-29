@@ -140,12 +140,17 @@ export function toBody(clientId, performedOn, routineId, note, cards) {
 
 function n(v) { return given(v) ? Units.number(v) : "—" }
 
+// The weight's own unit rides along only when it is not the person's (spec §5: a set entered in lb shows in lb).
+function weightWords(s, units) {
+    return given(s.weightUnit) && units && s.weightUnit !== units ? `${n(s.weight)} ${s.weightUnit}` : n(s.weight)
+}
+
 // A chip's words (the mockups' "135 × 12").
-export function setLabel(s, measure) {
+export function setLabel(s, measure, units) {
     if (measure === "weight_reps")
-        return `${n(s.weight)} × ${n(s.reps)}`
+        return `${weightWords(s, units)} × ${n(s.reps)}`
     if (measure === "reps")
-        return given(s.weight) ? `${n(s.reps)} reps +${Units.weight(s.weight, s.weightUnit)}` : `${n(s.reps)} reps`
+        return given(s.weight) ? `${Words.repsCount(n(s.reps))} +${Units.weight(s.weight, s.weightUnit)}` : Words.repsCount(n(s.reps))
     if (measure === "time")
         return given(s.seconds) ? Units.duration(s.seconds) : "—"
     const parts = []
@@ -157,13 +162,13 @@ export function setLabel(s, measure) {
 }
 
 // Last time's working sets in a line: "135 × 12, 12, 11" when the weight held, else each set.
-export function setsLine(sets, measure) {
+export function setsLine(sets, measure, units) {
     const working = (sets || []).filter(s => !s.warmup)
     if (!working.length)
         return ""
     if (measure === "weight_reps" && working.every(s => s.weight === working[0].weight && s.weightUnit === working[0].weightUnit))
-        return `${n(working[0].weight)} × ${working.map(s => n(s.reps)).join(", ")}`
-    return working.map(s => setLabel(s, measure)).join(", ")
+        return `${weightWords(working[0], units)} × ${working.map(s => n(s.reps)).join(", ")}`
+    return working.map(s => setLabel(s, measure, units)).join(", ")
 }
 
 // The suggestion chip's "3×12": how many sets of what, when they were all the same.

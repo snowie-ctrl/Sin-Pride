@@ -73,11 +73,26 @@ Rectangle {
             width: flick.width
             spacing: Preferences.spacingLarge
 
-            Text {
-                text: Words.progressTitle
-                color: Preferences.textPrimary
-                font.family: Preferences.headingFont
-                font.pixelSize: 26
+            Row {
+                spacing: Preferences.spacingLarge
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Words.progressTitle
+                    color: Preferences.textPrimary
+                    font.family: Preferences.headingFont
+                    font.pixelSize: 26
+                }
+                // Always there: the primary one on the empty panel only shows while nothing is logged.
+                ActionButton {
+                    objectName: "progressLogAny"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Words.logAWorkout
+                    onClicked: {
+                        const nextUp = Programs.today && Programs.today.nextUp
+                        Workouts.startNew(nextUp ? nextUp.routineId : 0)
+                        Nav.navigateTo("log-page")
+                    }
+                }
             }
 
             Panel {

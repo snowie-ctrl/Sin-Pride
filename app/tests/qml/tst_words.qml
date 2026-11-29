@@ -112,6 +112,9 @@ TestCase {
         compare(Words.workoutTitle("Upper"), "Upper")
         compare(Words.crownWhen("2026-11-16", "2026-11-17"), "New crown · Mon")
         compare(Words.crownWhen("2026-11-17", "2026-11-17"), "New crown · today")
+        compare(Words.crownWhen("2026-11-02", "2026-11-17"), "New crown · Mon 2 Nov")
+        compare(Words.crownWhen("2026-11-11", "2026-11-17"), "New crown · Wed")
+        compare(Words.crownWhen("2026-11-10", "2026-11-17"), "New crown · Tue 10 Nov")
         for (const kind of ["heaviest", "e1rm", "reps", "time", "distance", "pace"])
             verify(Words.recordLabel(kind).length > 0, kind)
         for (const field of ["performedOn", "exercises", "weight", "weightUnit", "reps", "seconds", "distance",

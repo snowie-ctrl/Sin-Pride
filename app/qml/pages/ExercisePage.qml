@@ -300,7 +300,7 @@ Rectangle {
                     Text {
                         required property var modelData
                         objectName: "exerciseRecent"
-                        text: Words.longDay(modelData.performedOn) + " · " + Log.setsLine(modelData.sets, root.exercise.measure)
+                        text: Words.longDay(modelData.performedOn) + " · " + Log.setsLine(modelData.sets, root.exercise.measure, Profile.profile.units)
                         color: Preferences.textSecondary
                         font.family: Preferences.appFont
                         font.pixelSize: Preferences.fontSizeBody

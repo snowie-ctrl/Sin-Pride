@@ -392,8 +392,10 @@ def suggestionFor(item, rows, profile, existing):
             values = [bestValue(item["measure"], group) for group in workouts]
             if stalled(values):
                 since = lastImprovement(values)
+                # A stall whose workout was deleted has no basedOn left; as far as anything can tell it was raised
+                # during this stretch, so a noted one does not come back as a new one.
                 raised = [s for s in existing if s["kind"] == "stall" and s["state"] != "withdrawn"
-                          and s["basedOn"] in ids and ids.index(s["basedOn"]) > since]
+                          and (s["basedOn"] is None or (s["basedOn"] in ids and ids.index(s["basedOn"]) > since))]
                 kept = next((s for s in raised if s["state"] == "open"), None)
                 if kept is not None:
                     wanted = {"kind": "stall", "basedOn": kept["basedOn"], **dict.fromkeys(PROPOSAL_FIELDS)}

@@ -22,6 +22,9 @@ Rectangle {
     property bool makingEmpty: false
     // A line under the card's title: "Earned it" after a step-up is taken, a refusal, or a change made elsewhere.
     property string notice: ""
+    // Gold is for crowns and suggestions only (spec §7): the "Earned it" line is gold, a refusal or a change made
+    // elsewhere is not.
+    property bool noticeEarned: false
     // The suggestion being decided, with its exercise's name, for the words once the answer comes.
     property var deciding: ({})
     // True from a decision's request to its answer, so a second tap cannot post the same suggestion twice (the second
@@ -33,6 +36,7 @@ Rectangle {
             return
         root.pending = true
         root.notice = ""
+        root.noticeEarned = false
         root.deciding = { id: suggestion.id, name: exercise.name || Words.unknownExercise, proposal: Log.proposal(suggestion) }
         if (take)
             Progress.accept(suggestion.id)
@@ -42,10 +46,17 @@ Rectangle {
 
     // A loss on another device may have been met elsewhere while Today was not on screen; the service keeps it until
     // a page has said so (milestone 1's carried item: Today says so too, not only Programs).
+    // A workout with no routine behind it, or the next up one when there is one (spec §6: any routine, or a free workout).
+    function logFree() {
+        Workouts.startNew(root.nextUp ? root.nextUp.routineId : 0)
+        Nav.navigateTo("log-page")
+    }
+
     function takeGoneNotice() {
         if (Programs.goneNotice.length === 0)
             return
         root.notice = Words.goneElsewhere
+        root.noticeEarned = false
         Programs.clearGoneNotice()
     }
 
@@ -85,13 +96,16 @@ Rectangle {
         target: Progress
         function onDecided(id, what) {
             root.pending = false
-            if (id === root.deciding.id && what === "accepted")
+            if (id === root.deciding.id && what === "accepted") {
                 root.notice = Words.earnedIt(root.deciding.name, root.deciding.proposal)
+                root.noticeEarned = true
+            }
         }
         function onFailed(what, code) {
             if (what === "accept" || what === "dismiss") {
                 root.pending = false
                 root.notice = Words.saveProblem(code, "")
+                root.noticeEarned = false
             }
         }
     }
@@ -117,7 +131,7 @@ Rectangle {
                 width: parent.width
                 text: root.notice
                 wrapMode: Text.WordWrap
-                color: Preferences.goldColor
+                color: root.noticeEarned ? Preferences.goldColor : Preferences.textSecondary
                 font.family: Preferences.appFont
                 font.pixelSize: Preferences.fontSizeBody
             }
@@ -173,6 +187,11 @@ Rectangle {
                             Programs.create(Words.myProgram)
                         }
                     }
+                    ActionButton {
+                        objectName: "todayLogFree"
+                        text: Words.logAWorkout
+                        onClicked: root.logFree()
+                    }
                 }
             }
 
@@ -192,6 +211,11 @@ Rectangle {
                     primary: true
                     text: Words.openPrograms
                     onClicked: Nav.navigateTo("programs-page")
+                }
+                ActionButton {
+                    objectName: "todayLogFree"
+                    text: Words.logAWorkout
+                    onClicked: root.logFree()
                 }
             }
 
@@ -214,6 +238,11 @@ Rectangle {
                         Programs.open(root.program.id)
                         Nav.navigateTo("programs-page")
                     }
+                }
+                ActionButton {
+                    objectName: "todayLogFree"
+                    text: Words.logAWorkout
+                    onClicked: root.logFree()
                 }
             }
 
@@ -321,7 +350,7 @@ Rectangle {
                                 Text {
                                     objectName: "todayItemLast"
                                     visible: text.length > 0
-                                    text: row.modelData.last ? Words.lastTime(Log.setsLine(row.modelData.last.sets, row.measure)) : ""
+                                    text: row.modelData.last ? Words.lastTime(Log.setsLine(row.modelData.last.sets, row.measure, Profile.profile.units)) : ""
                                     color: Preferences.textMuted
                                     font.family: Preferences.appFont
                                     font.pixelSize: Preferences.fontSizeCaption

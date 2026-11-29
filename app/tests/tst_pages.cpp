@@ -521,6 +521,9 @@ private slots:
         click(find("todayTakeIt"));
         QTRY_COMPARE(requestsTo("POST", "/suggestions/9/accept").size(), 1);
         QTRY_COMPARE(find("todayNotice")->property("text").toString(), QStringLiteral("Earned it: Barbell Curl goes to 140 lb."));
+        // Gold is for crowns and suggestions: the earned line is gold.
+        QCOMPARE(find("todayNotice")->property("color").value<QColor>(),
+                 preferences->property("goldColor").value<QColor>());
         QTRY_VERIFY(requestsTo("/today").size() > asked);
     }
 
@@ -577,6 +580,7 @@ private slots:
         click(find("todayTakeIt"));
         QTRY_COMPARE(find("todayNotice")->property("text").toString(),
                      QStringLiteral("That suggestion was already settled, maybe on another device."));
+        QVERIFY(find("todayNotice")->property("color").value<QColor>() != preferences->property("goldColor").value<QColor>());
     }
 
     void logThisWorkoutStartsTheNextUpRoutine()
@@ -589,6 +593,16 @@ private slots:
         QCOMPARE(nav->currentPage(), QStringLiteral("log-page"));
         QTRY_COMPARE(requestsTo("/workouts/draft").size(), 1);
         QCOMPARE(QUrlQuery(requestsTo("/workouts/draft").first()).queryItemValue("routineId"), QStringLiteral("51"));
+    }
+
+    void withNoProgramTodayStillLeadsToLogAFreeWorkout()
+    {
+        startOnToday();
+        QTRY_VERIFY(findVisible("noProgramCard"));
+        QVERIFY(findVisible("todayLogFree"));
+        click(findVisible("todayLogFree"));
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("log-page"));
+        QCOMPARE(workouts->routineId(), 0);
     }
 
     void theCrownsRowShowsTheRecentCrowns()
@@ -1026,6 +1040,16 @@ private slots:
         server->responses[path("/progress/1")] = seriesJson();
         click(find("progressSeriesRetry"));
         QTRY_COMPARE(countVisible("chartPoint"), 1);
+    }
+
+    void withWorkoutsLoggedAndNoProgramProgressStillOffersToLog()
+    {
+        startOnProgress();
+        QVERIFY(!findVisible("progressEmpty"));
+        QVERIFY(findVisible("progressLogAny"));
+        click(find("progressLogAny"));
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("log-page"));
+        QCOMPARE(workouts->routineId(), 0);
     }
 
     void nothingLoggedYetSaysSoAndOffersToLog()

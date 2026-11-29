@@ -496,6 +496,10 @@ schema items must be settled before milestone 4 loads it.
   to `WorkoutSets` on an edit.
 - Records and crowns are worked out from all of a person's sets on every `/today` and `/records`. Fine for years of
   one person's training; if it ever shows, cache the rows per person, never the records.
+- A routine item whose catalog exercise was hidden after it was planned is still prefilled on Log a workout, and the
+  save is then refused naming `exerciseId` without flagging the card; leave it out of the draft or flag its card.
+- `/today`'s recent crowns call `crownsOf` per workout over all rows; with years of history, give `crownsOf` a
+  pre-grouped index (cache rows per person, never records).
 - A real-MySQL smoke test and one live `GET /catalog`: the server's SQL has only met the test fake.
 - Run the first real import before any app is pointed at the live server: an empty catalog answer
   (`version: null`) replaces the app's copy.

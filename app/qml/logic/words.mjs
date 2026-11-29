@@ -386,6 +386,7 @@ export function logDay(dateIso, todayIso) {
     return longDay(dateIso)
 }
 
+export function repsCount(n) { return `${n} reps` }
 export const logTitle = "Log a workout"
 export const editWorkoutTitle = "Edit a workout"
 export const logHint = "Filled from your targets and last time. Change what differed."
@@ -434,9 +435,14 @@ export const stallTip = "try a lighter week, or swap the exercise"
 export const noted = "Noted"
 export function earnedIt(name, p) { return `Earned it: ${name} goes to ${p}.` }
 export const recentCrowns = "Recent crowns"
+// A weekday names the crown only within the week; older ones carry their date so they do not read like this week.
 export function crownWhen(dateIso, todayIso) {
-    return dayNumber(dateIso) === dayNumber(todayIso) ? "New crown · today"
-                                                       : `New crown · ${weekdaysShort[(new Date(dayNumber(dateIso) * 86400000).getUTCDay() + 6) % 7]}`
+    const ago = dayNumber(todayIso) - dayNumber(dateIso)
+    if (ago === 0)
+        return "New crown · today"
+    if (ago >= 1 && ago <= 6)
+        return `New crown · ${weekdaysShort[(new Date(dayNumber(dateIso) * 86400000).getUTCDay() + 6) % 7]}`
+    return `New crown · ${longDay(dateIso)}`
 }
 
 // Progress (spec §6).

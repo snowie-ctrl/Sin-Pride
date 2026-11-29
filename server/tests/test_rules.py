@@ -397,6 +397,14 @@ def test_aStallIsMadeOnceUntilTheItemImproves():
     assert create["kind"] == "stall" and create["basedOn"] == 9
 
 
+def test_aStallWhoseWorkoutWasDeletedStillCountsAsRaised():
+    # Deleting a workout nulls a stall's basedOn; a noted stall must not come back as a new one, nor an open one go.
+    noted = [made("stall", None, state="dismissed", id=9)]
+    assert rules.suggestionFor(item(), flat(5), LB, noted) == ([], None)
+    open_ = [made("stall", None, id=9)]
+    assert rules.suggestionFor(item(), flat(5), LB, open_) == ([], None)
+
+
 def test_aStepUpReplacesAnOpenStall():
     withdraw, create = rules.suggestionFor(item(), flat(4) + session(5, date(2026, 10, 5), TOP), LB,
                                            [made("stall", 4, id=9)])

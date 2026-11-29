@@ -404,6 +404,7 @@ Rectangle {
                                                 objectName: "setChip"
                                                 set: slot.setValue
                                                 measure: cardBox.card.measure
+                                                units: root.units
                                                 flagged: root.problemCard === cardBox.index && root.problemSet === slot.index
                                                 onEdit: {
                                                     root.commitEditor()
@@ -506,6 +507,8 @@ Rectangle {
             ActionButton {
                 objectName: "logDelete"
                 visible: root.past
+                // The confirmation names the workout's date, so it waits for the workout to arrive.
+                enabled: Workouts.editing.id === Workouts.editingId
                 danger: true
                 text: Words.deleteWorkout
                 onClicked: confirmDelete.open()

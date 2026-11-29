@@ -10,6 +10,8 @@ Rectangle {
 
     property var set: ({})
     property string measure: ""
+    // The person's units, so a set entered in the other one shows its unit.
+    property string units: ""
     property bool flagged: false
     signal edit()
 
@@ -27,7 +29,7 @@ Rectangle {
         Text {
             id: label
             objectName: "setChipText"
-            text: Log.setLabel(chip.set, chip.measure)
+            text: Log.setLabel(chip.set, chip.measure, chip.units)
             color: chip.set.warmup ? Preferences.textSecondary : Preferences.textPrimary
             font.family: Preferences.appFont
             font.pixelSize: Preferences.fontSizeBody
