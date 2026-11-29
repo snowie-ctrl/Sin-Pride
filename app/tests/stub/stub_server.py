@@ -920,8 +920,9 @@ def draftOf():
     if routine is None:
         return notFound()
     logged = rowsOf(who)
+    kept = [i for i in routine["items"] if visible(who, i["exerciseId"]) is not None]
     return ok({"routineId": routineId, "title": routine["title"], "programId": program["id"],
-               "items": [draftItem(who, i, logged) for i in routine["items"]]})
+               "items": [draftItem(who, i, logged) for i in kept], "leftOut": len(routine["items"]) - len(kept)})
 
 
 @app.route(API + "/workouts", methods=["GET"])

@@ -370,3 +370,16 @@ def test_aHiddenOwnExerciseIsNotFoundToEditOrDelete(client):
     edit = {"name": "Renamed", "measure": "time", "primary": ["forearms"], "equipment": ["other"]}
     assert client.put(f"{API}/exercises/{own['id']}", json=edit, headers=AUTH).status_code == 404
     assert client.delete(f"{API}/exercises/{own['id']}", headers=AUTH).status_code == 404
+
+
+def test_theDraftLeavesOutAnExerciseThatLeftTheCatalog(client):
+    # A routine with two catalog exercises, then the first hidden as an import would.
+    program = send(client, "post", "/programs", {"title": "Smoke"}).get_json()["data"]
+    program = send(client, "post", "/routines", {"programId": program["id"], "title": "A"}).get_json()["data"]
+    routine = program["routines"][0]
+    shown = [e for e in stub.state["catalog"]["exercises"] if not e["removed"]][:2]
+    for e in shown:
+        send(client, "post", "/routine-items", {"routineId": routine["id"], "exerciseId": e["id"]})
+    shown[0]["removed"] = True
+    data = get(client, f"/workouts/draft?routineId={routine['id']}").get_json()["data"]
+    assert [i["exerciseId"] for i in data["items"]] == [shown[1]["id"]] and data["leftOut"] == 1

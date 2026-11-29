@@ -63,3 +63,19 @@ def test_aRedirectIsRefusedAndNeverFollowed(configured, monkeypatch):
     with pytest.raises(adminApi.AdminError, match="302"):
         adminApi.get("/state")
     assert len(calls) == 1 and calls[0]["allow_redirects"] is False
+
+
+def test_aRedirectWithAnOkBodyIsStillRefused(configured, monkeypatch):
+    calls = []
+    monkeypatch.setattr(adminApi._http, "request",
+                        lambda *a, **kw: calls.append(1) or Answer(302, {"status": "ok", "pictures": []}))
+    with pytest.raises(adminApi.AdminError) as raised:
+        adminApi.get("/pictures")
+    assert len(calls) == 1 and "302" in str(raised.value)
+    assert "admin.example.test" not in str(raised.value)
+
+
+def test_aRedirectWithNoBodyIsRefusedAsARedirect(configured, monkeypatch):
+    monkeypatch.setattr(adminApi._http, "request", lambda *a, **kw: Answer(301, None))
+    with pytest.raises(adminApi.AdminError, match="redirect"):
+        adminApi.get("/state")

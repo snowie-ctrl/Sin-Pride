@@ -490,27 +490,27 @@ schema items must be settled before milestone 4 loads it.
   row shows (`/today` gained `measure`, `last`, `suggestion` and `crowns`).
 - Today says "changed elsewhere" itself, not only Programs.
 
-**Milestone 4 (rollout):**
-- The real-MySQL smoke test also covers milestone 3's SQL: `GET /workouts`' GROUP BY, the `ON DELETE SET NULL` of
-  `Suggestions.BasedOnWorkoutID` (a deleted workout's step-up is withdrawn), and the cascade from `WorkoutExercises`
-  to `WorkoutSets` on an edit.
+**Settled in milestone 4:**
+- The importer refuses a redirect from the admin route.
+- Every database connection sets UTC (`SET time_zone = '+00:00'`).
+- Session tokens are stored hashed (SHA-256).
+- Crowns use a pre-grouped index instead of a pass over all rows per workout.
+- A hidden exercise is left out of the Log a workout draft (the draft's `leftOut`).
+- The device fingerprint goes only to sign-in; the app sends no `X-Device-Fingerprint` header on other requests.
+- The real-MySQL smoke test (`server/prideSmoke.py`) passed all 18 steps on plutus (2026-11-29), milestone 3's SQL
+  included: `GET /workouts`' GROUP BY, a deleted workout's step-up withdrawn (`ON DELETE SET NULL`), and the cascade
+  from `WorkoutExercises` to `WorkoutSets` on an edit.
+- The first real import ran before any app was pointed at the live server: 876 exercises, 1721 pictures.
+- The live check (`server/liveCheck.py`) passed on the LAN and through the tunnel, a live `GET /catalog` included.
+- The release package refuses to carry a `secrets.json`.
+
+**Standing notes from milestone 4:**
 - Records and crowns are worked out from all of a person's sets on every `/today` and `/records`. Fine for years of
   one person's training; if it ever shows, cache the rows per person, never the records.
-- A routine item whose catalog exercise was hidden after it was planned is still prefilled on Log a workout, and the
-  save is then refused naming `exerciseId` without flagging the card; leave it out of the draft or flag its card.
-- `/today`'s recent crowns call `crownsOf` per workout over all rows; with years of history, give `crownsOf` a
-  pre-grouped index (cache rows per person, never records).
-- A real-MySQL smoke test and one live `GET /catalog`: the server's SQL has only met the test fake.
-- Run the first real import before any app is pointed at the live server: an empty catalog answer
-  (`version: null`) replaces the app's copy.
 - The importer's picture cache keeps any 200 answer; if a bad picture is cached, delete `importer/cache/` and run
   again.
-- Optional: store session tokens hashed (SHA-256 fits `CHAR(64)`).
-- The device fingerprint signs a device in and travels on every request, including over the LAN's plain HTTP.
-  Think about this before the iOS part.
 - The release package carries `secrets.json` beside the exe; it must never be committed.
 - `tools/check-public.ps1` does not read binary files; strip metadata from new images before committing them.
-- Confirm the database session time zone is UTC (timestamps are labelled Z), or set time_zone='+00:00' on connect.
 
 **Later (public readiness):**
 - Deleting an account must delete its workouts before its own exercises: `WorkoutExercises.ExerciseID` restricts, so a cascade from `Users` through `Exercises` would be refused. Likewise `RoutineItems.ExerciseID` no longer cascades, so delete a person's programs before their own exercises.

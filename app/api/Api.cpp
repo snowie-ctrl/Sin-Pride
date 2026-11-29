@@ -1,4 +1,4 @@
-// Copied from Gluttony app/api/Api.cpp at c1ed705; put and del; pictureUrl names a picture by its content.
+// Copied from Gluttony app/api/Api.cpp at c1ed705; put and del; pictureUrl names a picture by its content; no X-Device-Fingerprint header (Pride's server never reads it).
 #include "api/Api.h"
 #include "api/AppConfig.h"
 #include "api/SessionAuth.h"
@@ -14,7 +14,6 @@
 
 Api::Api(QObject *parent)
     : QObject(parent)
-    , m_fingerprint(AppConfig::instance().deviceFingerprint())
 {
     m_network.setAutoDeleteReplies(false);
     // A server that accepts a request and never answers would otherwise leave
@@ -171,8 +170,6 @@ QNetworkRequest Api::buildRequest(const QUrl &url) const
     // token, so it is sent on every call.
     if (!m_sessionToken.isEmpty())
         request.setRawHeader("X-Session-Token", m_sessionToken.toUtf8());
-    if (!m_fingerprint.isEmpty())
-        request.setRawHeader("X-Device-Fingerprint", m_fingerprint.toUtf8());
 
     return request;
 }

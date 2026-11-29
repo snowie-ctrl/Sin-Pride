@@ -11,7 +11,8 @@ ACTIVE = {"ProgramID": 5, "Title": "Upper/Lower"}
 ROUTINES = [{"RoutineID": 50, "Title": "Upper"}, {"RoutineID": 51, "Title": "Lower"}]
 ITEM = {"ItemID": 500, "RoutineID": 50, "ExerciseID": 12, "Sets": 3, "RepsMin": 8, "RepsMax": 12,
         "TargetWeight": Decimal("135.00"), "TargetUnit": "lb", "TargetSeconds": None, "TargetDistance": None,
-        "DistanceUnit": None, "RestSeconds": 90, "Note": None, "Measure": "weight_reps", "Region": "upper"}
+        "DistanceUnit": None, "RestSeconds": 90, "Note": None, "Measure": "weight_reps", "Region": "upper",
+        "RemovedAt": None}
 
 
 def workoutRow(id=70, routineId=50, title="Upper", note=None):

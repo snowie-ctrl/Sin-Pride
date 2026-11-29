@@ -8,6 +8,7 @@ needs a session unless PUBLIC_ROUTES names it, so a route added later cannot for
 from collections import deque
 from contextlib import contextmanager
 import functools
+import hashlib
 import ipaddress
 import threading
 import time
@@ -27,22 +28,31 @@ def fail(message, code, status="error"):
     return jsonify({"status": status, "message": message}), code
 
 
+def utc(conn):
+    """Moments are written and read as UTC (labelled Z in answers, compared with NOW() for sessions), so every
+    connection's clock is UTC whatever plutus's own time zone is (carried from milestone 1)."""
+    conn.cmd_query("SET time_zone = '+00:00'")
+
+
 @contextmanager
 def database():
     """A connection and dictionary cursor for one request, always in a transaction: nothing is committed unless
     the route commits, and whatever is still open when the request ends is rolled back so its locks are let go.
     The connection is always closed."""
     conn = DBUtils.initConnection(DB_NAME)
-    conn.autocommit = False
-    cur = conn.cursor(dictionary=True)
+    cur = None
     try:
+        utc(conn)
+        conn.autocommit = False
+        cur = conn.cursor(dictionary=True)
         yield conn, cur
     finally:
         try:
             conn.rollback()
         finally:
             try:
-                cur.close()
+                if cur is not None:
+                    cur.close()
             finally:
                 conn.close()
 
@@ -66,13 +76,19 @@ def sessionToken():
     return (request.headers.get("X-Session-Token") or "")[:64]
 
 
+def tokenKey(token):
+    """A session token as Sessions keeps it: its SHA-256, so a copy of the table signs nobody in. The app only
+    ever holds the token itself."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def sessionUID(token):
     """The user of a live session token, or None, on a connection of its own so the check can run before any
     route opens one. No token needs no database."""
     if not token:
         return None
     with database() as (conn, cur):
-        cur.execute("SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()", (token[:64],))
+        cur.execute("SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()", (tokenKey(token[:64]),))
         row = cur.fetchone()
         return row["UserID"] if row else None
 

@@ -66,14 +66,21 @@ def body():
 @contextmanager
 def database():
     conn = DBUtils.initConnection(DB_NAME)
-    conn.autocommit = False
-    cur = conn.cursor(dictionary=True)
+    cur = None
     try:
+        session.utc(conn)
+        conn.autocommit = False
+        cur = conn.cursor(dictionary=True)
         yield conn, cur
     finally:
-        conn.rollback()             # nothing after a commit; anything half-done otherwise
-        cur.close()
-        conn.close()
+        try:
+            conn.rollback()         # nothing after a commit; anything half-done otherwise
+        finally:
+            try:
+                if cur is not None:
+                    cur.close()
+            finally:
+                conn.close()
 
 
 def pictureFolder():

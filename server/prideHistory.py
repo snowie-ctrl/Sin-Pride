@@ -12,7 +12,7 @@ ROW_QUERY = ("SELECT w.WorkoutID, w.PerformedOn, w.CreatedAt, we.ExerciseID, we.
              "JOIN WorkoutSets s ON s.WorkoutExerciseID = we.WorkoutExerciseID WHERE w.UserID = %s")
 ITEM_QUERY = ("SELECT i.ItemID, i.RoutineID, i.ExerciseID, i.Sets, i.RepsMin, i.RepsMax, i.TargetWeight, "
               "i.TargetUnit, i.TargetSeconds, i.TargetDistance, i.DistanceUnit, i.RestSeconds, i.Note, e.Measure, "
-              "e.Region FROM RoutineItems i JOIN Exercises e ON e.ExerciseID = i.ExerciseID")
+              "e.Region, e.RemovedAt FROM RoutineItems i JOIN Exercises e ON e.ExerciseID = i.ExerciseID")
 SUGGESTION_QUERY = ("SELECT SuggestionID, ItemID, Kind, ProposedWeight, ProposedUnit, ProposedRepsMin, "
                     "ProposedRepsMax, ProposedSeconds, BasedOnWorkoutID, State FROM Suggestions")
 PROFILE_DEFAULTS = {"Units": "lb", "UpperIncrement": 5, "LowerIncrement": 10}
@@ -110,12 +110,15 @@ def draftItem(row, logged, suggestions):
 
 
 def draftItems(cur, uid, routineId):
-    items = itemsOf(cur, routineId)
+    """A routine's items as the draft fills them, and how many were left out because their exercise has since left
+    the catalog (a save naming it would be refused; carried from milestone 3)."""
+    every = itemsOf(cur, routineId)
+    items = [i for i in every if i.get("RemovedAt") is None]
     if not items:
-        return []
+        return [], len(every)
     suggestions = openSuggestions(cur, uid, [i["ItemID"] for i in items])
     logged = rows(cur, uid, exerciseIds=[i["ExerciseID"] for i in items])
-    return [draftItem(i, logged, suggestions) for i in items]
+    return [draftItem(i, logged, suggestions) for i in items], len(every) - len(items)
 
 
 def rotation(cur, uid):

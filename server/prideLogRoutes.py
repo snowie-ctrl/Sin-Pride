@@ -58,8 +58,9 @@ def draft():
         routine = cur.fetchone()
         if routine is None:
             return notFound()
+        items, leftOut = history.draftItems(cur, uid, routineId)
         return ok({"routineId": routineId, "title": routine["Title"], "programId": routine["ProgramID"],
-                   "items": history.draftItems(cur, uid, routineId)})
+                   "items": items, "leftOut": leftOut})
 
 
 # ---- Workouts (spec §6 Log a workout; plan decisions 1-7) ----

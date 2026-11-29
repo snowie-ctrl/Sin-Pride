@@ -1,8 +1,13 @@
 """prideSession's hooks, on the real ping and on a probe blueprint that installs them the way every app blueprint
 does (Gluttony's test_session at c1ed705 checked the same on its read routes)."""
-import flask
+import hashlib
+import sys
 
-from conftest import REAL_SESSION_UID, SESSION
+import flask
+import pytest
+
+from conftest import PACKAGE, REAL_SESSION_UID, SESSION, loadModule
+from fakes import FakeConn, FakeCursor
 
 
 def probeClient(sessions, view, signedIn=True, tunnel=False):
@@ -32,11 +37,12 @@ def test_aRouteNeedsASession(sessions):
     assert probeClient(sessions, lambda: {"status": "ok"}).get("/api/pride/probe").status_code == 200
 
 
-def test_aSessionIsLookedUpByTokenAndExpiry(useDb):
+def test_aSessionIsLookedUpByItsTokensHashAndExpiry(useDb):
     conn = useDb(fetchone=[{"UserID": 7}])
     assert REAL_SESSION_UID("abc") == 7
     sql, params = conn.cur.executed[0]
-    assert sql == "SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()" and params == ("abc",)
+    assert sql == "SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()"
+    assert params == (hashlib.sha256(b"abc").hexdigest(),)
     assert conn.closed
 
 
@@ -79,3 +85,26 @@ def test_theDatabaseIsPrides(sessions, useDb):
         cur.execute("SELECT 1")
         cur.fetchone()
     assert conn.rollbacks == 1 and conn.closed
+
+
+def test_everyConnectionRunsOnUtc(sessions, useDb):
+    conn = useDb(fetchone=[None])
+    with sessions.database() as (_, cur):
+        cur.execute("SELECT 1")
+        cur.fetchone()
+    assert conn.setup == ["SET time_zone = '+00:00'"]
+
+
+class SetupFails(FakeConn):
+    def cmd_query(self, sql):
+        raise RuntimeError("the SET failed")
+
+
+@pytest.mark.parametrize("module", ["prideSession", "prideAdminRoutes"])
+def test_aFailingTimeZoneSetStillClosesTheConnection(module, monkeypatch):
+    conn = SetupFails(FakeCursor())
+    monkeypatch.setattr(sys.modules[f"{PACKAGE}.DBUtils"], "initConnection", lambda name: conn)
+    with pytest.raises(RuntimeError, match="the SET failed"):
+        with loadModule(module).database():
+            pytest.fail("the body must not run")
+    assert conn.closed

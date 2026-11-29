@@ -68,11 +68,12 @@ def test_theRotationFollowsTheLatestWorkoutInTheActiveProgram():
 
 def test_aDraftItemCarriesItsMeasureLastTimeAndSuggestion():
     cur = FakeCursor(fetchall=[[ITEM], [suggestion()], [logged(69, n) for n in (1, 2, 3)]])
-    items = history.draftItems(cur, UID, 50)
+    items, leftOut = history.draftItems(cur, UID, 50)
+    assert leftOut == 0
     assert items[0]["id"] == 500 and items[0]["measure"] == "weight_reps" and items[0]["targetWeight"] == 135.0
     assert items[0]["last"]["workoutId"] == 69 and len(items[0]["last"]["sets"]) == 3
     assert items[0]["suggestion"]["weight"] == 140.0 and items[0]["suggestion"]["state"] == "open"
-    assert history.draftItems(FakeCursor(fetchall=[[]]), UID, 50) == []
+    assert history.draftItems(FakeCursor(fetchall=[[]]), UID, 50) == ([], 0)
 
 
 def test_recalculatingWritesWhatTheRulesSay():

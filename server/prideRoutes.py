@@ -72,7 +72,7 @@ def createSession(cur, uid, fingerprint):
     cur.execute("DELETE FROM Sessions WHERE UserID = %s AND ExpiresAt <= NOW()", (uid,))
     token = secrets.token_hex(32)
     cur.execute("INSERT INTO Sessions (Token, UserID, DeviceFingerprint, ExpiresAt) "
-                "VALUES (%s, %s, %s, NOW() + INTERVAL %s DAY)", (token, uid, fingerprint, session.SESSION_DAYS))
+                "VALUES (%s, %s, %s, NOW() + INTERVAL %s DAY)", (session.tokenKey(token), uid, fingerprint, session.SESSION_DAYS))
     return token
 
 
@@ -83,7 +83,7 @@ def deviceId(fingerprint):
 
 
 def currentFingerprint(cur, uid):
-    cur.execute("SELECT DeviceFingerprint FROM Sessions WHERE Token = %s AND UserID = %s", (session.sessionToken(), uid))
+    cur.execute("SELECT DeviceFingerprint FROM Sessions WHERE Token = %s AND UserID = %s", (session.tokenKey(session.sessionToken()), uid))
     return (cur.fetchone() or {}).get("DeviceFingerprint")
 
 
@@ -166,7 +166,7 @@ def signOut():
         if fingerprint:
             cur.execute("DELETE FROM Devices WHERE Fingerprint = %s AND UserID = %s", (fingerprint, uid))
             cur.execute("DELETE FROM Sessions WHERE DeviceFingerprint = %s AND UserID = %s", (fingerprint, uid))
-        cur.execute("DELETE FROM Sessions WHERE Token = %s AND UserID = %s", (session.sessionToken(), uid))
+        cur.execute("DELETE FROM Sessions WHERE Token = %s AND UserID = %s", (session.tokenKey(session.sessionToken()), uid))
         conn.commit()
     return ok()
 

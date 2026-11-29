@@ -12,7 +12,8 @@ to 3's routes are below; each later milestone adds its own.
   `status` (Gluttony's shape).
 - Every route needs the header `X-Session-Token` except `GET /ping`, `POST /auth` and `POST /device/identify`.
   Without a live session: `401 {"status":"error","message":"not signed in"}`, which the app takes as "signed out".
-- The app also sends `X-Device-Fingerprint` (SHA-256 of the machine id) on every request.
+- The server keeps only a token's SHA-256; the token itself exists only on the device.
+- The device fingerprint (SHA-256 of the machine id) is sent only in the bodies of `POST /auth` and `POST /device/identify`; it signs the device in, so a client should send it only over HTTPS where it can (the iOS app always does).
 - `POST /auth` allows 5 attempts a minute and `POST /device/identify` 10, per caller: `429 "too many attempts"`.
 - A 5xx through the tunnel is `{"status":"error","message":"server error"}`; at home it names the cause.
 - Dates are ISO 8601; moments are UTC with a `Z`.
@@ -181,7 +182,7 @@ A person's finished workouts, at `/api/pride/workouts`; every route needs a sess
 | Route | Body | Answer |
 |---|---|---|
 | `GET /routines` | | `data: [{id, title, programId, programTitle, active}]`: every routine of the person, the active program's first, each program's in rotation order (the Log page's menu) |
-| `GET /workouts/draft?routineId=<id>` | | `data: {routineId, title, programId, items: [draft item]}`; `400` naming `routineId` without one; `404` for a routine that is not the person's |
+| `GET /workouts/draft?routineId=<id>` | | `data: {routineId, title, programId, items: [draft item], leftOut}`; `400` naming `routineId` without one; `404` for a routine that is not the person's |
 | `GET /workouts` | | `data: [workout row]`, newest first (by date, then by when it was saved) |
 | `GET /workouts/<id>` | | `data: workout` |
 | `POST /workouts` | a workout | `data: {workout, crowns: [crown], suggestions: [suggestion], nextUp: {routineId, title} \| null}`. A `clientId` already stored for this person answers that workout the same way, storing nothing; one another person used is `400` naming `clientId`. |
@@ -207,6 +208,9 @@ createdAt, updatedAt, exercises: [{exerciseId, itemId, measure, note, sets: [set
 exerciseCount, setCount, updatedAt}`. A draft item: a routine item (see Programs) with `measure`, `last` (`{workoutId,
 performedOn, sets: [set]}`: the latest workout that logged this item, or else this exercise; `null` when none) and
 `suggestion` (its open suggestion or `null`).
+
+`leftOut` is how many of the routine's items name an exercise that has left the catalog (hidden by an import, or an own
+exercise hidden); they are not in `items`, since saving one would be refused.
 
 Saving, editing or deleting a workout settles the suggestions of every routine item it logged (see Suggestions). The
 result card's `crowns` are the records this workout beat (see Progress); an exercise's first workout earns none.

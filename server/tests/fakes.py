@@ -1,4 +1,4 @@
-# Copied from Gluttony server/tests/fakes.py at c1ed705; changes: none beyond this header (Gluttony's own changes from Artemis: rowcounts, a callable failOn, commit and rollback counts, an unread SELECT refusing the next statement).
+# Copied from Gluttony server/tests/fakes.py at c1ed705; changes: none beyond this header; Pride adds cmd_query (setup statements kept apart) (Gluttony's own changes from Artemis: rowcounts, a callable failOn, commit and rollback counts, an unread SELECT refusing the next statement).
 """A stand-in MySQL connection for route tests: rows are queued in the order the route will ask for them, and every
 statement is recorded so a test can check what would have been written."""
 import re
@@ -63,12 +63,18 @@ class FakeConn:
         self.cur = cur
         self.commits = 0
         self.rollbacks = 0
+        self.setup = []
         self.closed = False
         self.autocommit = True
 
     def cursor(self, dictionary=False):
         self.cur.dictionary = dictionary
         return self.cur
+
+    def cmd_query(self, sql):
+        """mysql.connector's statement with no cursor: here only the session settings sent on connecting."""
+        self.setup.append(" ".join(sql.split()))
+        return {}
 
     def commit(self):
         if self.cur.unread:
