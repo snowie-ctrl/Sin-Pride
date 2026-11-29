@@ -8,6 +8,7 @@ needs a session unless PUBLIC_ROUTES names it, so a route added later cannot for
 from collections import deque
 from contextlib import contextmanager
 import functools
+import hashlib
 import ipaddress
 import threading
 import time
@@ -73,13 +74,19 @@ def sessionToken():
     return (request.headers.get("X-Session-Token") or "")[:64]
 
 
+def tokenKey(token):
+    """A session token as Sessions keeps it: its SHA-256, so a copy of the table signs nobody in. The app only
+    ever holds the token itself."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def sessionUID(token):
     """The user of a live session token, or None, on a connection of its own so the check can run before any
     route opens one. No token needs no database."""
     if not token:
         return None
     with database() as (conn, cur):
-        cur.execute("SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()", (token[:64],))
+        cur.execute("SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()", (tokenKey(token[:64]),))
         row = cur.fetchone()
         return row["UserID"] if row else None
 

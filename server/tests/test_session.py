@@ -1,5 +1,7 @@
 """prideSession's hooks, on the real ping and on a probe blueprint that installs them the way every app blueprint
 does (Gluttony's test_session at c1ed705 checked the same on its read routes)."""
+import hashlib
+
 import flask
 
 from conftest import REAL_SESSION_UID, SESSION
@@ -32,11 +34,12 @@ def test_aRouteNeedsASession(sessions):
     assert probeClient(sessions, lambda: {"status": "ok"}).get("/api/pride/probe").status_code == 200
 
 
-def test_aSessionIsLookedUpByTokenAndExpiry(useDb):
+def test_aSessionIsLookedUpByItsTokensHashAndExpiry(useDb):
     conn = useDb(fetchone=[{"UserID": 7}])
     assert REAL_SESSION_UID("abc") == 7
     sql, params = conn.cur.executed[0]
-    assert sql == "SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()" and params == ("abc",)
+    assert sql == "SELECT UserID FROM Sessions WHERE Token = %s AND ExpiresAt > NOW()"
+    assert params == (hashlib.sha256(b"abc").hexdigest(),)
     assert conn.closed
 
 

@@ -31,7 +31,7 @@ def test_aKnownDeviceGetsANewSession(anonClient, useDb):
     assert answer["status"] == "ok" and answer["UID"] == 7 and answer["username"] == "ann"
     assert len(answer["token"]) == 64
     insert = conn.cur.statements("INSERT INTO Sessions")[0]
-    assert insert[1][:3] == (answer["token"], 7, "f1") and conn.commits == 1
+    assert insert[1][:3] == (hashlib.sha256(answer["token"].encode()).hexdigest(), 7, "f1") and conn.commits == 1
 
 
 def test_identifyNeedsAFingerprint(anonClient):
@@ -43,6 +43,14 @@ def test_signInWithTheRightPassword(anonClient, useDb):
     answer = post(anonClient, "/auth", {"username": "ann", "password": "right-password", "fingerprint": "f1"})
     assert answer.status_code == 200 and answer.get_json()["UID"] == 7
     assert conn.cur.statements("INSERT INTO Devices")[0][1] == ("f1", 7)
+
+
+def test_theStoredTokenIsTheHashOfTheOneGiven(anonClient, useDb):
+    conn = useDb(fetchone=[{"UserID": 7, "Username": "ann", "PasswordHash": HASH}])
+    answer = post(anonClient, "/auth", {"username": "ann", "password": "right-password", "fingerprint": "f1"})
+    token = answer.get_json()["token"]
+    stored = conn.cur.statements("INSERT INTO Sessions")[0][1][0]
+    assert len(token) == 64 and stored == hashlib.sha256(token.encode()).hexdigest() and stored != token
 
 
 def test_aWrongPasswordIs401(anonClient, useDb):
@@ -133,7 +141,7 @@ def test_signingOutForgetsThisDeviceOnly(client, useDb):
     assert post(client, "/signout", {}).get_json() == {"status": "ok"}
     assert conn.cur.statements("DELETE FROM Devices")[0][1] == ("f1", UID)
     assert conn.cur.statements("DELETE FROM Sessions WHERE DeviceFingerprint")[0][1] == ("f1", UID)
-    assert conn.cur.statements("DELETE FROM Sessions WHERE Token")[0][1] == (SESSION, UID)
+    assert conn.cur.statements("DELETE FROM Sessions WHERE Token")[0][1] == (hashlib.sha256(SESSION.encode()).hexdigest(), UID)
     assert conn.commits == 1
 
 
@@ -148,7 +156,7 @@ def test_signingOutAlwaysEndsThePresentingSession(client, useDb):
     conn = useDb(fetchone=[None])
     assert post(client, "/signout", {}).get_json() == {"status": "ok"}
     assert not conn.cur.statements("DELETE FROM Devices")
-    assert conn.cur.statements("DELETE FROM Sessions WHERE Token")[0][1] == (SESSION, UID)
+    assert conn.cur.statements("DELETE FROM Sessions WHERE Token")[0][1] == (hashlib.sha256(SESSION.encode()).hexdigest(), UID)
 
 
 def test_signingOutNeedsASession(anonClient):
