@@ -263,6 +263,7 @@ def series(rows, measure, units):
     """One exercise's chart points, a point a workout, oldest first (spec §4: best set, estimated one-rep max,
     volume), each naming the records it set."""
     points = []
+    index = CrownIndex(rows)
     for group in _byWorkout(rows):
         workoutId = group[0]["workoutId"]
         working = [r for r in group if not r["warmup"]]
@@ -270,7 +271,7 @@ def series(rows, measure, units):
         estimates = [e for e in (epley(toKg(r["weight"], r["weightUnit"]), r["reps"]) for r in working) if e]
         weighed = [r for r in working if r["weight"] and r["reps"]]
         volume = sum(fromKg(toKg(r["weight"], r["weightUnit"]), units) * r["reps"] for r in weighed)
-        crowned = crownsOf(workoutId, rows, {group[0]["exerciseId"]: measure}, units)
+        crowned = crownsOf(workoutId, rows, {group[0]["exerciseId"]: measure}, units, index)
         points.append({"workoutId": workoutId, "performedOn": _iso(group[0]["performedOn"]),
                        "value": _chartValue(measure, top[1], units) if top else None,
                        "best": setJson(top[1]) if top else None,

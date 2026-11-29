@@ -473,5 +473,14 @@ def test_yearsOfHistoryStayQuickOnToday():
     rules.latestCrowns(rows, measures, "lb")
     rules.recordsByExercise(rows, measures, "lb")
     elapsed = time.perf_counter() - started
-    print(f"scale test: {elapsed:.2f}s")
     assert elapsed < 2.0
+
+
+def test_aChartOverYearsOfOneExerciseStaysQuickAndNamesTheSameCrowns():
+    rows = [r for r in history(1500, exercises=(12,)) if r["exerciseId"] == 12]
+    started = time.perf_counter()
+    points = rules.series(rows, "weight_reps", "lb")
+    assert time.perf_counter() - started < 2.0
+    measures = {12: "weight_reps"}
+    for point in points[:200:7]:
+        assert point["crowns"] == [c["kind"] for c in bruteCrowns(point["workoutId"], rows, measures, "lb")]
