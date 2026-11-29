@@ -38,7 +38,7 @@ def base(monkeypatch):
 
 def run(live, base, *extra, password="stub-password", username="stub", env=None):
     lines = []
-    code = live.main(["--base", base, "--username", username, "--min-exercises", "5", *extra],
+    code = live.main(["--base", base, "--username", username, "--min-exercises", "5", "--any-username", *extra],
                      out=lines.append, env={"PRIDE_CHECK_PASSWORD": password, **(env or {})})
     return code, lines
 
@@ -113,7 +113,7 @@ def test_whenTheSuggestedStartersExercisesAreAllMissingItMakesASmallProgramItsel
     monkeypatch.setattr(stub, "filled", empty)
     code, lines = run(live, base)
     assert code == 0, lines
-    assert any(line.startswith("PASS starters: ") and "small program itself" in line for line in lines)
+    assert any(line.startswith("PASS starters: ") and "did not adopt a starter" in line for line in lines)
     code, lines = run(live, base, "--min-exercises", "800")
     assert code == 1 and lines[-1].startswith("FAIL catalog")
 
@@ -131,3 +131,10 @@ def test_aBaseThatIsNotPridesIsRefusedBeforeAnyRequest(live):
     assert live.main(["--base", "http://127.0.0.1:1/api/gluttony", "--username", "x"], out=lines.append,
                      env={"PRIDE_CHECK_PASSWORD": "x"}) == 2
     assert "api/pride" in lines[-1]
+
+
+def test_aUsernameThatIsNotTheChecksIsRefusedBeforeAnyRequest(live):
+    lines = []
+    assert live.main(["--base", "http://127.0.0.1:1/api/pride", "--username", "owner"], out=lines.append,
+                     env={"PRIDE_CHECK_PASSWORD": "long-enough"}) == 2
+    assert "claude-check" in lines[-1]

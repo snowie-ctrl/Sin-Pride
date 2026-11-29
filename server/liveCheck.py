@@ -8,7 +8,9 @@ afterwards. Never deployed. Run it on the LAN base first (signing up), then thro
     server\\.venv\\Scripts\\python.exe server\\liveCheck.py --base <public base> --username claude-check --outside
 
 A base ends in /api/pride. The password comes from PRIDE_CHECK_PASSWORD and, with --sign-up, the login key from
-PRIDE_CHECK_KEY; neither is ever printed, nor is the session token. Prints PASS or FAIL per step and stops at the
+PRIDE_CHECK_KEY; after a run that signed up, rerun without --sign-up (signing up again answers 409
+username_taken). The sweep and the cleanup delete every workout and program the account holds, so the username must
+start with claude-check (--any-username lifts that, for the stub tests only); neither is ever printed, nor is the session token. Prints PASS or FAIL per step and stops at the
 first failure. Whatever happens, every workout and program the account holds is deleted before it signs out, so the
 account only ever holds the check's own data. Standard library only.
 """
@@ -171,19 +173,22 @@ def steps(args, password, key):
         suggested = [x for x in listed if x.get("suggested")]
         check(len(suggested) == 1, f"{len(suggested)} starters are suggested, not 1")
         pick = suggested[0]
-        usable = any(r.get("items") for r in pick["routines"])
+        usable = bool(pick["routines"]) and bool(pick["routines"][0].get("items"))
+        if usable and args.min_exercises >= REAL_CATALOG:
+            check(not pick.get("missing"), f"{pick['key']} is missing {pick['missing']} from the real catalog")
         if usable:
             program = s.post(f"/starters/{pick['key']}/adopt")["data"]
             how = f"adopted {pick['key']}"
         else:
-            # The suggested starter's exercises are all missing: only a small catalog (the stub's fixture) does
-            # that. On the real import it is a defect, so it is only tolerated when --min-exercises was lowered.
-            check(args.min_exercises < REAL_CATALOG, f"{pick['key']} has no exercises in the real catalog")
+            # The suggested starter's first routine has no exercises here: only a small catalog (the stub's
+            # fixture) does that. On the real import it is a defect, so it is only tolerated when --min-exercises
+            # was lowered.
+            check(args.min_exercises < REAL_CATALOG, f"{pick['key']}'s first routine has no exercises in the real catalog")
             program = s.post("/programs", {"title": "claude-check program"})["data"]
             program = s.post("/routines", {"programId": program["id"], "title": "Day one"})["data"]
             program = s.post("/routine-items", {"routineId": program["routines"][0]["id"],
                                                 "exerciseId": state["exercise"]})["data"]
-            how = f"{pick['key']} has none of its exercises here, so made a small program itself"
+            how = f"did not adopt a starter ({pick['key']} has none of its exercises here); made a small program itself"
         check(program.get("active"), "the program is not active")
         check(program["routines"] and program["routines"][0]["items"], "the program has no items")
         state["program"] = program
@@ -276,6 +281,8 @@ def main(argv=None, out=print, env=os.environ):
     parser.add_argument("--username", required=True)
     parser.add_argument("--sign-up", action="store_true", help="sign up with PRIDE_CHECK_KEY instead of signing in")
     parser.add_argument("--outside", action="store_true", help="also check that nothing else answers on this host")
+    parser.add_argument("--any-username", action="store_true",
+                        help="allow a username not starting with claude-check (the stub tests only)")
     parser.add_argument("--min-exercises", type=int, default=REAL_CATALOG, help="the fewest exercises the catalog has")
     try:
         args = parser.parse_args(argv)
@@ -283,6 +290,9 @@ def main(argv=None, out=print, env=os.environ):
         return 2
     if not args.base.rstrip("/").endswith(SUFFIX):
         out(f"--base must end in {SUFFIX}, for example http://127.0.0.1/api/pride")
+        return 2
+    if not args.any_username and not args.username.startswith("claude-check"):
+        out("--username must start with claude-check: the check deletes every workout and program the account holds")
         return 2
     password = env.get("PRIDE_CHECK_PASSWORD", "")
     key = env.get("PRIDE_CHECK_KEY", "")
