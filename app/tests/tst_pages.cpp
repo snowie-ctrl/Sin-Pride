@@ -722,6 +722,19 @@ private slots:
         QCOMPARE(countVisible("logCard"), 1);
     }
 
+    void aRoutineWhoseEveryItemWasLeftOutDoesNotSayTheWorkoutIsFree()
+    {
+        server->responses[path("/today")] = todayJson(curlItemWithLast());
+        server->responses[path("/workouts/draft")] =
+            QByteArray(R"({"status":"ok","data":{"routineId":51,"title":"Lower","programId":5,"leftOut":1,"items":[]}})");
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_VERIFY(findVisible("logLeftOut"));
+        QVERIFY(!findVisible("logEmpty"));
+        QCOMPARE(countVisible("logCard"), 0);
+    }
+
     void aDraftWithNothingLeftOutSaysNothing()
     {
         startLogging();

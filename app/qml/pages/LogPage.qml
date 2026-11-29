@@ -303,7 +303,7 @@ Rectangle {
             }
             Text {
                 objectName: "logEmpty"
-                visible: root.filled && !root.past && root.cards.length === 0
+                visible: root.filled && !root.past && root.cards.length === 0 && (Workouts.draft.leftOut || 0) === 0
                 text: Words.logEmpty
                 color: Preferences.textSecondary
                 font.family: Preferences.appFont
