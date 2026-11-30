@@ -482,6 +482,13 @@ export const historyTitle = "History"
 export const estimatedShort = "est. 1RM"
 export function workoutTitle(title) { return title || "Free workout" }
 export function historyCounts(exercises, sets) { return logSummary(sets, exercises) }
+
+// Facelift (spec §3, §5): Progress' empty state says what will come; a week's bar is named by its first day ("16 Nov").
+export const progressEmptyWhat = "Every exercise you log gets its chart and records here, with your workouts week by week."
+export function weekBarDay(iso) {
+    const d = new Date(dayNumber(iso) * 86400000)
+    return `${d.getUTCDate()} ${months[d.getUTCMonth()]}`
+}
 const recordLabels = { heaviest: "Heaviest", e1rm: "Best estimated 1-rep max", reps: "Most reps", time: "Longest",
                        distance: "Farthest", pace: "Fastest pace" }
 export function recordLabel(kind) { return recordLabels[kind] || kind }

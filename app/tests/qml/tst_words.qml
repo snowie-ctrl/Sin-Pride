@@ -153,4 +153,10 @@ TestCase {
         compare(Words.equipmentMine, "Mine")
         compare(Words.equipmentEverything, "Everything")
     }
+
+    function test_faceliftProgressWords() {
+        compare(Words.weekBarDay("2026-11-16"), "16 Nov")
+        compare(Words.weekBarDay("2026-03-01"), "1 Mar")
+        verify(Words.progressEmptyWhat.length > 0)
+    }
 }

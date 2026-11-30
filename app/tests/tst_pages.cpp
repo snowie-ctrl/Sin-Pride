@@ -1517,7 +1517,10 @@ private slots:
         startOnToday();
         click(find("railProgress"));
         QTRY_VERIFY(findVisible("progressEmpty"));
-        click(find("progressLog"));
+        QCOMPARE(find("progressEmpty")->property("text").toString(),
+                 QStringLiteral("Nothing logged yet. Your first workout starts the story. Every exercise you log gets "
+                                "its chart and records here, with your workouts week by week."));
+        click(findIn(find("progressEmpty"), "emptyStateAction"));
         QTRY_COMPARE(nav->currentPage(), QStringLiteral("log-page"));
         QCOMPARE(workouts->routineId(), 51);
     }
@@ -1533,6 +1536,88 @@ private slots:
         server->responses[path("/progress/1")] = seriesJson();
         click(find("progressRetry"));
         QTRY_COMPARE(countVisible("progressExercise"), 1);
+    }
+
+    // ---- Progress: the facelift (spec §3) ----
+
+    void progressAtTheNarrowestWindowKeepsTheMainAreaWide()
+    {
+        // Review focus 2: at 1100px the 320px list leaves the main area at least 480px, and nothing goes past the edge.
+        startOnProgress();
+        window()->resize(1100, 700);
+        QQuickItem *list = findVisible("progressList");
+        QQuickItem *main = findVisible("progressMain");
+        QVERIFY(list && main);
+        QTRY_COMPARE(qRound(list->width()), 320);
+        QTRY_VERIFY(main->width() >= 480);
+        settle();
+        QVERIFY(main->mapToScene(QPointF(main->width(), 0)).x() <= window()->width());
+        QQuickItem *chart = find("progressChart");
+        QVERIFY(chart->mapToScene(QPointF(chart->width(), 0)).x() <= window()->width());
+    }
+
+    void theProgressListShowsPicturesAndMarksTheChosenRow()
+    {
+        startOnProgress();
+        QTRY_COMPARE(progress->seriesId(), 1);
+        QQuickItem *row = findVisible("progressExercise");
+        QQuickItem *picture = findIn(row, "progressPicture");
+        QVERIFY(picture);
+        QCOMPARE(qRound(picture->width()), 60);
+        QCOMPARE(qRound(picture->height()), 40);
+        QCOMPARE(findIn(row, "progressExerciseName")->property("text").toString(), QStringLiteral("Barbell Curl"));
+        QCOMPARE(row->property("color").value<QColor>(), preferences->accentSubtle);
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(qRound(picture->width()), 78);           // 60 * 1.3
+        QTRY_COMPARE(qRound(findVisible("progressList")->width()), 416);
+    }
+
+    void theChartHasAValueAxisAndDatesAlongItsFoot()
+    {
+        startOnProgress();
+        QTRY_COMPARE(countVisible("chartPoint"), 1);
+        QCOMPARE(countVisible("chartTick"), 4);                // 134, 136, 138, 140 lb
+        QCOMPARE(find("chartTick")->property("text").toString(), QStringLiteral("134 lb"));
+        QCOMPARE(countVisible("chartDate"), 2);
+        QCOMPARE(find("chartDate")->property("text").toString(), QStringLiteral("Thu 12 Nov"));
+        QCOMPARE(find("chartHigh")->property("text").toString(), QStringLiteral("140 lb"));
+        click(find("progressView-volume"));
+        QTRY_COMPARE(countVisible("chartTick"), 5);            // 3000 to 5000 lb
+        QCOMPARE(find("chartHigh")->property("text").toString(), QStringLiteral("4860 lb"));
+    }
+
+    void eachWeeksBarSaysItsCountAndTheNewestWeekIsNamed()
+    {
+        startOnProgress();
+        QTRY_COMPARE(countVisible("weekCount"), 12);
+        QList<QQuickItem *> bars;
+        QList<QQuickItem *> pending{window()->contentItem()};
+        while (!pending.isEmpty()) {
+            QQuickItem *item = pending.takeFirst();
+            if (item->objectName() == QLatin1String("weekBar"))
+                bars << item;
+            pending += item->childItems();
+        }
+        QCOMPARE(bars.size(), 12);
+        QQuickItem *newest = bars.last();                      // oldest first, as the model is
+        QCOMPARE(newest->property("count").toInt(), 1);
+        QCOMPARE(newest->property("label").toString(), QStringLiteral("16 Nov"));
+        QVERIFY(newest->property("labelled").toBool());
+        QCOMPARE(findIn(newest, "weekCount")->property("text").toString(), QStringLiteral("1"));
+        QVERIFY(findIn(newest, "weekLabel")->isVisible());
+    }
+
+    void theHistorySitsBesideWorkoutsPerWeek()
+    {
+        startOnProgress();
+        QTRY_VERIFY(findVisible("perWeekCard") && findVisible("historyCard"));
+        settle();
+        QQuickItem *week = find("perWeekCard");
+        QQuickItem *history = find("historyCard");
+        QCOMPARE(qRound(history->mapToScene(QPointF(0, 0)).y()), qRound(week->mapToScene(QPointF(0, 0)).y()));
+        QVERIFY(history->mapToScene(QPointF(0, 0)).x() >= week->mapToScene(QPointF(week->width(), 0)).x());
+        QCOMPARE(findIn(history, "historyDay")->property("text").toString(), QStringLiteral("Mon 16 Nov · Lower"));
+        QCOMPARE(findIn(history, "historyCounts")->property("text").toString(), QStringLiteral("12 sets · 4 exercises"));
     }
 
     // ---- Programs ----
