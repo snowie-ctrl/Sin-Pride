@@ -1368,6 +1368,33 @@ private slots:
         QTRY_COMPARE(nav->currentPage(), QStringLiteral("today-page"));
     }
 
+    void aTallResultCardKeepsDoneInsideTheWindow()
+    {
+        // Many crowns at the smallest window: the lines scroll, Next up and Done stay in reach.
+        startLogging();
+        QByteArray crowns = "[";
+        for (int i = 0; i < 6; ++i) {
+            if (i)
+                crowns += ",";
+            crowns += R"({"exerciseId":1,"kind":"heaviest","workoutId":70,"performedOn":"2026-11-17","weight":)"
+                      + QByteArray::number(140 + i) + R"(,"weightUnit":"lb","reps":8,"seconds":null,"distance":null,
+                      "distanceUnit":null,"estimate":null,"estimateUnit":null})";
+        }
+        crowns += "]";
+        server->methodResponses["POST " + path("/workouts")] = savedJson(crowns.constData());
+        window()->resize(1100, 700);
+        settle();
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultCard"));
+        QTRY_COMPARE(countVisible("resultCrown"), 6);
+        QQuickItem *done = findVisible("resultDone");
+        QVERIFY(done);
+        QTRY_VERIFY(done->mapToScene(QPointF(done->width(), done->height())).y() <= window()->height());
+        QVERIFY(done->mapToScene(QPointF(0, 0)).y() >= 0);
+        click(done);
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("today-page"));
+    }
+
     // ---- Progress ----
 
     static QByteArray recordsJson()

@@ -84,6 +84,7 @@ Popup {
             spacing: Preferences.sGapM
 
             Column {
+                id: header
                 width: parent.width
                 spacing: Math.round(4 * Preferences.sizeScale)
                 Text {
@@ -107,33 +108,57 @@ Popup {
                 }
             }
 
-            Repeater {
-                model: card.crowns
-                ResultLine {
-                    required property var modelData
-                    objectName: "resultCrown"
-                    gold: true
-                    text: Words.crownLine(card.nameOf(modelData.exerciseId), Log.recordText(modelData))
-                    picture: card.pictureOf(modelData.exerciseId)
-                }
-            }
-            Repeater {
-                model: card.raised
-                ResultLine {
-                    required property var modelData
-                    objectName: "resultSuggestion"
-                    // A step-up is a suggestion, so gold; a stall is a quiet note.
-                    gold: modelData.kind === "increase"
-                    text: modelData.kind === "increase"
-                          ? Words.stepUpLine(card.nameOf(card.exerciseOfItem(modelData.itemId)), Log.proposal(modelData))
-                          : Words.stallLine(card.nameOf(card.exerciseOfItem(modelData.itemId)))
-                    picture: card.pictureOf(card.exerciseOfItem(modelData.itemId))
+            // The crown and step-up lines scroll when there are too many for the window, so the Next up row and Done
+            // below them always stay in reach (the popup never closes on its own).
+            Flickable {
+                id: scroller
+                visible: card.crowns.length + card.raised.length > 0
+                width: parent.width
+                clip: true
+                contentWidth: width
+                contentHeight: lineColumn.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                // What is left of the overlay once the fixed parts and the popup's margin are taken out.
+                readonly property real room: (Overlay.overlay ? Overlay.overlay.height : 0) - 2 * Preferences.sGapL
+                                             - 2 * card.padding - crownIcon.height - header.implicitHeight - 1
+                                             - footer.height - 4 * Preferences.sGapM
+                height: Math.max(0, Math.min(lineColumn.implicitHeight, room))
+                ScrollBar.vertical: ScrollBar {}
+                Column {
+                    id: lineColumn
+                    width: scroller.width
+                    spacing: Preferences.sGapM
+                    Repeater {
+                        model: card.crowns
+                        ResultLine {
+                            required property var modelData
+                            objectName: "resultCrown"
+                            gold: true
+                            text: Words.crownLine(card.nameOf(modelData.exerciseId), Log.recordText(modelData))
+                            picture: card.pictureOf(modelData.exerciseId)
+                        }
+                    }
+                    Repeater {
+                        model: card.raised
+                        ResultLine {
+                            required property var modelData
+                            objectName: "resultSuggestion"
+                            // A step-up is a suggestion, so gold; a stall is a quiet note.
+                            gold: modelData.kind === "increase"
+                            text: modelData.kind === "increase"
+                                  ? Words.stepUpLine(card.nameOf(card.exerciseOfItem(modelData.itemId)), Log.proposal(modelData))
+                                  : Words.stallLine(card.nameOf(card.exerciseOfItem(modelData.itemId)))
+                            picture: card.pictureOf(card.exerciseOfItem(modelData.itemId))
+                        }
+                    }
+
                 }
             }
 
             Rectangle { width: parent.width; height: 1; color: Preferences.borderColor }
 
             Item {
+                id: footer
                 width: parent.width
                 height: Math.max(nextColumn.implicitHeight, done.height)
                 Column {
