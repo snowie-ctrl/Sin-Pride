@@ -1711,6 +1711,86 @@ private slots:
         QVERIFY(QFile::exists(dataDir + "/catalog/pictures/" + pictureOne));
     }
 
+    void theCatalogTilesFillTheRowAndNeverPassSixColumns()
+    {
+        startSignedIn();
+        QTRY_COMPARE(countVisible("exerciseTile"), 3);
+        QQuickItem *grid = find("catalogGrid");
+        QVERIFY(grid);
+        struct Size { int width, height, columns; };
+        // The laptop (3), the narrowest window (2), a maximised 27" (6, about 320px each once the size step makes the
+        // minimum 312px), and a window so wide that 9 would fit at the minimum: still 6.
+        for (const Size &size : {Size{1280, 800, 3}, Size{1100, 700, 2}, Size{2560, 1440, 6}, Size{3840, 2160, 6}}) {
+            window()->resize(size.width, size.height);
+            settle();
+            QTRY_COMPARE(grid->property("columns").toInt(), size.columns);
+            const int gap = preferences->property("sGapM").toInt();
+            const int cell = qRound(grid->property("cellWidth").toReal());
+            QQuickItem *tile = find("exerciseTile");
+            QVERIFY(tile);
+            // Every tile grows to share the row: the columns use the grid's whole width, less than a pixel each left.
+            QCOMPARE(qRound(tile->width()), cell - gap);
+            QVERIFY2(grid->width() - size.columns * cell < size.columns, qPrintable(QString::number(size.width)));
+            // ... and never shrinks below the minimum tile width.
+            QVERIFY2(tile->width() >= preferences->property("sTile").toInt(), qPrintable(QString::number(size.width)));
+            // The picture keeps 4:3.
+            QQuickItem *picture = findIn(tile, "exerciseTilePicture");
+            QVERIFY(picture);
+            QVERIFY(qAbs(picture->height() - picture->width() * 0.75) <= 1);
+        }
+
+        // At the narrowest window the heading row keeps Add my own exercise and Narrow by name, clear of the title and
+        // inside the window.
+        window()->resize(1100, 700);
+        settle();
+        QQuickItem *title = find("catalogTitle");
+        QTRY_COMPARE(grid->property("columns").toInt(), 2);
+        const QRectF titleRect = title->mapRectToScene(QRectF(0, 0, title->width(), title->height()));
+        for (const char *name : {"addOwnExercise", "catalogFilterField"}) {
+            QQuickItem *control = findVisible(name);
+            QVERIFY2(control, name);
+            const QRectF rect = control->mapRectToScene(QRectF(0, 0, control->width(), control->height()));
+            QVERIFY2(!rect.intersects(titleRect), name);
+            QVERIFY2(rect.right() <= window()->width(), name);
+        }
+    }
+
+    void aLongNameWrapsToTwoLinesInsideItsTile()
+    {
+        // Review focus 3: the spec's two long names, as own exercises (no pictures), at the narrowest window.
+        server->responses[path("/exercises")] = "{\"status\":\"ok\",\"data\":["
+                                                + sandbag(900, "Dumbbell Seated One-Leg Calf Raise") + ","
+                                                + sandbag(901, "Barbell Bench Press - Medium Grip") + "]}";
+        startSignedIn();
+        QTRY_COMPARE(catalog->own().size(), 2);
+        window()->resize(1100, 700);
+        QTRY_VERIFY(countVisible("exerciseTile") >= 4);
+        settle();
+        // The grid makes the tiles in and near view (5 tiles, 2 columns: the long names are on the first two rows).
+        QStringList checked;
+        QList<QQuickItem *> pending{window()->contentItem()};
+        while (!pending.isEmpty()) {
+            QQuickItem *item = pending.takeFirst();
+            pending += item->childItems();
+            if (item->objectName() != QLatin1String("exerciseTile") || !item->isVisible())
+                continue;
+            QQuickItem *name = findIn(item, "exerciseTileName");
+            QQuickItem *caption = findIn(item, "exerciseTileCaption");
+            QVERIFY(name && caption);
+            const QString text = name->property("text").toString();
+            const QRectF tileRect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+            const QRectF nameRect = name->mapRectToScene(QRectF(0, 0, name->width(), name->height()));
+            const QRectF captionRect = caption->mapRectToScene(QRectF(0, 0, caption->width(), caption->height()));
+            QVERIFY2(name->property("lineCount").toInt() <= 2, qPrintable(text));
+            QVERIFY2(tileRect.contains(nameRect), qPrintable(text));
+            QVERIFY2(nameRect.bottom() <= captionRect.top(), qPrintable(text));
+            QVERIFY2(captionRect.bottom() <= tileRect.bottom(), qPrintable(text));
+            checked << text;
+        }
+        QVERIFY(checked.contains(QStringLiteral("Dumbbell Seated One-Leg Calf Raise")));
+        QVERIFY(checked.contains(QStringLiteral("Barbell Bench Press - Medium Grip")));
+    }
+
     // ---- The Exercise page and Ctrl+K ----
 
     void aTileOpensItsExercise()
