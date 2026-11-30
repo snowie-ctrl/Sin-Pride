@@ -502,6 +502,24 @@ private slots:
         QCOMPARE(findIn(find("dayCell-1"), "dayMarker", true)->property("text").toString(), QStringLiteral("Today"));
     }
 
+    void todaysRowStillSaysTodayOnceItIsDone()
+    {
+        QByteArray json = todayJson(curlItem());
+        json.replace(R"("date":"2026-11-17","weekday":1,"planned":false,"done":false)",
+                     R"("date":"2026-11-17","weekday":1,"planned":false,"done":true)");
+        server->responses[path("/today")] = json;
+        startOnToday();
+        QTRY_VERIFY(findVisible("dayCell-1"));
+        QQuickItem *mark = findIn(find("dayCell-1"), "dayTodayMark", true);
+        QQuickItem *done = findIn(find("dayCell-1"), "dayMarker", true);
+        QVERIFY(mark && done);
+        QVERIFY(mark->property("text").toString().startsWith(QStringLiteral("Today")));
+        QCOMPARE(done->property("text").toString(), QStringLiteral("Done"));
+        QCOMPARE(done->property("color").value<QColor>(), preferences->property("accentColor").value<QColor>());
+        // A day that is only today has just the one word.
+        QVERIFY(!findIn(find("dayCell-0"), "dayTodayMark", true));
+    }
+
     void todayAsksWithTheAppsOwnDate()
     {
         startOnToday();
@@ -755,15 +773,16 @@ private slots:
         QQuickItem *log = find("logThisWorkout");
         QVERIFY(main && log);
         QVERIFY(main->property("contentHeight").toReal() > main->height());
-        QTest::qWait(250);   // the page's own 180 ms fade-in slides it 8px; measure once it has stopped
         // Log this workout is the side column's own, full width.
         QCOMPARE(log->width(), find("todaySide")->width());
-        const qreal logY = log->mapToScene(QPointF(0, 0)).y();
-        const qreal cardY = find("todayItem")->mapToScene(QPointF(0, 0)).y();
+        // Positions are taken inside their own columns, so the page's fade-in slide does not matter.
+        QQuickItem *side = find("todaySide");
+        const qreal logY = log->mapToItem(side, QPointF(0, 0)).y();
+        const qreal cardY = find("todayItem")->mapToItem(main, QPointF(0, 0)).y();
         main->setProperty("contentY", 200);
         settle();
-        QCOMPARE(log->mapToScene(QPointF(0, 0)).y(), logY);
-        QVERIFY(find("todayItem")->mapToScene(QPointF(0, 0)).y() < cardY);
+        QCOMPARE(log->mapToItem(side, QPointF(0, 0)).y(), logY);
+        QVERIFY(find("todayItem")->mapToItem(main, QPointF(0, 0)).y() < cardY);
     }
 
     void aCardWithAnOpenSuggestionHasTheGoldBorder()

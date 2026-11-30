@@ -35,15 +35,28 @@ Column {
                 font.family: Preferences.appFont
                 font.pixelSize: Preferences.sLabel
             }
-            Text {
-                objectName: "dayMarker"
+            Row {
                 anchors { right: parent.right; rightMargin: Preferences.sGapS; verticalCenter: parent.verticalCenter }
-                visible: text.length > 0
-                text: cell.done ? Words.dayDone : cell.isToday ? Words.today : cell.planned ? Words.dayPlanned : ""
-                color: cell.done ? Preferences.accentColor : cell.isToday ? Preferences.textPrimary : Preferences.textMuted
-                font.family: Preferences.appFont
-                font.pixelSize: Preferences.sLabel
-                font.weight: cell.done || cell.isToday ? Font.DemiBold : Font.Normal
+                spacing: Math.round(4 * Preferences.sizeScale)
+                // Today's row, once its workout is done, reads "Today · Done": the day stays named.
+                Text {
+                    objectName: "dayTodayMark"
+                    visible: cell.done && cell.isToday
+                    text: Words.today + " ·"
+                    color: Preferences.textPrimary
+                    font.family: Preferences.appFont
+                    font.pixelSize: Preferences.sLabel
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    objectName: "dayMarker"
+                    visible: text.length > 0
+                    text: cell.done ? Words.dayDone : cell.isToday ? Words.today : cell.planned ? Words.dayPlanned : ""
+                    color: cell.done ? Preferences.accentColor : cell.isToday ? Preferences.textPrimary : Preferences.textMuted
+                    font.family: Preferences.appFont
+                    font.pixelSize: Preferences.sLabel
+                    font.weight: cell.done || cell.isToday ? Font.DemiBold : Font.Normal
+                }
             }
         }
     }
