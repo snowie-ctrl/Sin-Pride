@@ -46,11 +46,12 @@ Rectangle {
 
         Text {
             id: title
+            objectName: "catalogTitle"
             anchors { left: parent.left; top: parent.top }
             text: Words.catalogTitle
             color: Preferences.textPrimary
             font.family: Preferences.headingFont
-            font.pixelSize: Preferences.fontSizeDisplay
+            font.pixelSize: Preferences.sTitle
         }
 
         Text {

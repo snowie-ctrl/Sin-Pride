@@ -73,7 +73,6 @@ qt_add_qml_module(pride_ui
         qml/pages/RoutinePage.qml
         qml/pages/LogPage.qml
         qml/pages/ProgressPage.qml
-        qml/component/QuickSearch.qml
         qml/component/TintedIcon.qml
         qml/component/IconButton.qml
         qml/component/MoreMenu.qml

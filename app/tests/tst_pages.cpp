@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
+#include <QFont>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1270,13 +1271,55 @@ private slots:
 
     // ---- The shell and Settings ----
 
-    void theRailHasTodayProgramsCatalogAndSettings()
+    void theRailHasTheFourPlacesAtTheTopAndSettingsBySignOut()
     {
         startSignedIn();
-        for (const char *name : {"railToday", "railPrograms", "railCatalog", "railProgress", "railSettings", "railSignOut"})
-            QVERIFY2(findVisible(name), name);
-        click(find("railSettings"));
+        settle();
+        const QStringList top = {"railToday", "railPrograms", "railCatalog", "railProgress"};
+        qreal last = -1;
+        for (const QString &name : top) {
+            QQuickItem *button = findVisible(name.toUtf8().constData());
+            QVERIFY2(button, qPrintable(name));
+            const qreal y = button->mapToScene(QPointF(0, 0)).y();
+            QVERIFY2(y > last, qPrintable(name));
+            last = y;
+            QVERIFY2(!button->property("label").toString().isEmpty(), qPrintable(name));
+        }
+        QQuickItem *settings = findVisible("railSettings");
+        QQuickItem *signOut = findVisible("railSignOut");
+        QVERIFY(settings && signOut);
+        // Settings sits at the foot with Sign out, well below the four places.
+        const qreal settingsY = settings->mapToScene(QPointF(0, 0)).y();
+        QVERIFY(settingsY > window()->height() / 2);
+        QVERIFY(signOut->mapToScene(QPointF(0, 0)).y() > settingsY);
+        // Each button shows its label under its icon.
+        QVERIFY(findVisible("railLabel"));
+        click(settings);
         QTRY_VERIFY(findVisible("settingsPage"));
+    }
+
+    void thereIsNoTopBarAndCtrlKDoesNothing()
+    {
+        startSignedIn();
+        settle();
+        QVERIFY(!find("topBar"));
+        QVERIFY(!find("quickSearchField"));
+        QTest::keyClick(window(), Qt::Key_K, Qt::ControlModifier);
+        settle();
+        QVERIFY(!find("quickSearchResults"));
+    }
+
+    void theSizeStepFollowsTheWindow()
+    {
+        startSignedIn();
+        click(find("railCatalog"));
+        QTRY_VERIFY(findVisible("catalogTitle"));
+        QQuickItem *title = find("catalogTitle");
+        const int base = title->property("font").value<QFont>().pixelSize();
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(title->property("font").value<QFont>().pixelSize(), qRound(base * 1.3));
+        window()->resize(1600, 1000);
+        QTRY_COMPARE(title->property("font").value<QFont>().pixelSize(), base);
     }
 
     void settingsShowsTheProfileAndSavesAPickAtOnce()
@@ -1764,52 +1807,6 @@ private slots:
         QTRY_VERIFY(findVisible("catalogPage"));
         // The filters are as they were left.
         QTRY_COMPARE(countVisible("exerciseTile"), 1);
-    }
-
-    void ctrlKFindsAnExerciseAndEnterOpensIt()
-    {
-        startSignedIn();
-        QTest::keyClick(window(), Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(find("quickSearchField")->hasActiveFocus());
-        type("pull");
-        QTRY_VERIFY(findVisible("quickSearchRow"));
-        QCOMPARE(countVisible("quickSearchRow"), 1);
-        QTest::keyClick(window(), Qt::Key_Return);
-        QTRY_VERIFY(findVisible("exercisePage"));
-        QCOMPARE(find("exerciseName")->property("text").toString(), QStringLiteral("Pullups"));
-        QVERIFY(!findVisible("quickSearchResults"));
-    }
-
-    void ctrlKFollowsACatalogChange()
-    {
-        startSignedIn();
-        QTest::keyClick(window(), Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(find("quickSearchField")->hasActiveFocus());
-        type("pull");
-        QTRY_COMPARE(countVisible("quickSearchRow"), 1);
-        // Pullups leaves the catalog while the list is open.
-        QByteArray changed = catalogJson();
-        changed.replace(R"("version":"v1")", R"("version":"v2")");
-        const QByteArray before = R"("level":"beginner","measure":"reps","region":"upper","removed":false)";
-        QVERIFY(changed.contains(before));
-        changed.replace(before, R"("level":"beginner","measure":"reps","region":"upper","removed":true)");
-        server->responses[path("/catalog")] = changed;
-        exercises->refresh();
-        QTRY_VERIFY(findVisible("quickSearchNothing"));
-        QCOMPARE(countVisible("quickSearchRow"), 0);
-    }
-
-    void ctrlKWithNoMatchSaysSoAndEscapeCloses()
-    {
-        startSignedIn();
-        QTest::keyClick(window(), Qt::Key_K, Qt::ControlModifier);
-        QTRY_VERIFY(find("quickSearchField")->hasActiveFocus());
-        type("row");
-        // Old Row has left the catalog, so nothing is found.
-        QTRY_VERIFY(findVisible("quickSearchNothing"));
-        QTest::keyClick(window(), Qt::Key_Escape);
-        QTRY_VERIFY(!findVisible("quickSearchResults"));
-        QCOMPARE(find("quickSearchField")->property("text").toString(), QString());
     }
 
     // ---- The Routine editor ----

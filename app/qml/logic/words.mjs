@@ -101,7 +101,6 @@ export const profileUnavailable = "Your settings can't be loaded right now."
 
 export const catalogTitle = "Catalog"
 export const catalogFilter = "Narrow by name"
-export const quickSearch = "Find an exercise (Ctrl+K)"
 export const nothingFound = "No exercise by that name"
 export const filtersTitle = "Filters"
 export const resetFilters = "Reset"
