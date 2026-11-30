@@ -189,6 +189,35 @@ class TestPages : public QObject
         return found;
     }
 
+    // An item of a MoreMenu, reached through the Menu itself (its delegates are not in the item tree), or null.
+    QQuickItem *moreItem(const char *menuName, const char *itemName) const
+    {
+        QQuickItem *more = find(menuName);
+        QObject *menu = more ? more->property("popupMenu").value<QObject *>() : nullptr;
+        if (!menu)
+            return nullptr;
+        for (int i = 0; i < menu->property("count").toInt(); ++i) {
+            QQuickItem *candidate = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, candidate), Q_ARG(int, i));
+            if (candidate && candidate->objectName() == QLatin1String(itemName))
+                return candidate;
+        }
+        return nullptr;
+    }
+
+    // Picks an item of an open MoreMenu, as a click on it would.
+    static void pick(QQuickItem *item)
+    {
+        QMetaObject::invokeMethod(item, "triggered");
+    }
+
+    bool moreMenuIsOpen(const char *menuName) const
+    {
+        QQuickItem *more = find(menuName);
+        QObject *menu = more ? more->property("popupMenu").value<QObject *>() : nullptr;
+        return menu && menu->property("visible").toBool();
+    }
+
     // A long page (Settings) holds controls below the window's edge; a click there would miss. Scrolls every Flickable
     // above the item just far enough to show it.
     static void scrollIntoView(QQuickItem *item)
@@ -823,10 +852,10 @@ private slots:
  {"id":6,"title":"Mine","active":false,"starterKey":null,"days":[],"routineCount":0,"updatedAt":"2026-11-14T09:00:00Z"}]})";
     }
 
-    void startOnPrograms()
+    void startOnPrograms(const QByteArray &program = QByteArray())
     {
         server->responses[path("/programs")] = twoPrograms();
-        server->responses[path("/programs/5")] = programJson();
+        server->responses[path("/programs/5")] = program.isEmpty() ? programJson() : program;
         start();
         QTRY_VERIFY(findVisible("todayPage"));
         nav->navigateTo("programs-page");
@@ -1295,23 +1324,33 @@ private slots:
         QCOMPARE(countVisible("programRow"), 2);
         QCOMPARE(countVisible("programRowActive"), 1);
         QCOMPARE(find("programTitleField")->property("text").toString(), QStringLiteral("Upper/Lower"));
-        QVERIFY(!findVisible("programActivate"));
+        click(find("programMore"));
+        QTRY_VERIFY(moreMenuIsOpen("programMore"));
+        QVERIFY(moreItem("programMore", "programDelete"));
+        QVERIFY(!moreItem("programMore", "programActivate"));
+        QTest::keyClick(window(), Qt::Key_Escape);
+        QTRY_VERIFY(!moreMenuIsOpen("programMore"));
     }
 
     void creatingAProgramOpensIt()
     {
         startOnPrograms();
         server->methodResponses["POST " + path("/programs")] = programJson(7);
+        click(find("newProgramCard"));
+        QTRY_VERIFY(findVisible("newProgramField"));
         click(find("newProgramField"));
         type("Summer");
         click(find("newProgramButton"));
         QTRY_COMPARE(lastBodyTo("POST", "/programs"), QJsonObject({{"title", "Summer"}}));
         QTRY_COMPARE(programs->currentId(), 7);
+        QTRY_VERIFY(findVisible("newProgramCard"));
     }
 
     void aBlankNameIsCaughtBeforeSending()
     {
         startOnPrograms();
+        click(find("newProgramCard"));
+        QTRY_VERIFY(findVisible("newProgramButton"));
         click(find("newProgramButton"));
         QTRY_VERIFY(findVisible("programsError"));
         QVERIFY(requestsTo("POST", "/programs").isEmpty());
@@ -1356,6 +1395,8 @@ private slots:
     {
         startOnPrograms();
         server->methodResponses["POST " + path("/routines")] = programJson();
+        click(find("newRoutineCard"));
+        QTRY_VERIFY(findVisible("newRoutineField"));
         click(find("newRoutineField"));
         type("Arms");
         click(find("newRoutineButton"));
@@ -1366,12 +1407,16 @@ private slots:
     {
         startOnPrograms();
         server->methodResponses["DELETE " + path("/programs/5")] = R"({"status":"ok","data":[]})";
-        click(find("programDelete"));
+        click(find("programMore"));
+        QTRY_VERIFY(moreItem("programMore", "programDelete"));
+        pick(moreItem("programMore", "programDelete"));
         QTRY_VERIFY(findVisible("confirmDialog"));
         click(find("confirmNo"));
         QTRY_VERIFY(!findVisible("confirmDialog"));
         QVERIFY(requestsTo("DELETE", "/programs/5").isEmpty());
-        click(find("programDelete"));
+        click(find("programMore"));
+        QTRY_VERIFY(moreItem("programMore", "programDelete"));
+        pick(moreItem("programMore", "programDelete"));
         QTRY_VERIFY(findVisible("confirmYes"));
         click(find("confirmYes"));
         QTRY_COMPARE(requestsTo("DELETE", "/programs/5").size(), 1);
@@ -1387,8 +1432,10 @@ private slots:
         server->methodResponses["POST " + path("/programs/6/activate")] = twoPrograms();
         server->methodResponses["POST " + path("/programs/6/duplicate")] = programJson(8);
         programs->open(6);
-        QTRY_VERIFY(findVisible("programActivate"));
-        click(find("programActivate"));
+        QTRY_COMPARE(programs->currentId(), 6);
+        click(find("programMore"));
+        QTRY_VERIFY(moreItem("programMore", "programActivate"));
+        pick(moreItem("programMore", "programActivate"));
         QTRY_COMPARE(requestsTo("POST", "/programs/6/activate").size(), 1);
         click(find("programDuplicate"));
         QTRY_COMPARE(requestsTo("POST", "/programs/6/duplicate").size(), 1);
@@ -1398,7 +1445,8 @@ private slots:
     {
         startOnPrograms();
         server->methodResponses["POST " + path("/routines/reorder")] = programJson();
-        click(find("routineTitle"));
+        click(find("routineGrip"));
+        QVERIFY(requestsTo("POST", "/routines/reorder").isEmpty());
         QTest::keyClick(window(), Qt::Key_Down, Qt::AltModifier);
         QTRY_COMPARE(lastBodyTo("POST", "/routines/reorder"),
                      QJsonObject({{"programId", 5}, {"order", QJsonArray{51, 50}}}));
@@ -1412,9 +1460,9 @@ private slots:
         settle();
         QQuickItem *grip = find("routineGrip");
         QVERIFY(grip);
-        QQuickItem *row = find("routineRow");
+        QQuickItem *card = find("routineRow");
         const QPoint from = grip->mapToScene(QPointF(grip->width() / 2, grip->height() / 2)).toPoint();
-        const QPoint to = from + QPoint(0, int(row->height() * 1.5));
+        const QPoint to = from + QPoint(int(card->width() * 0.8), 0);
         QTest::mousePress(window(), Qt::LeftButton, Qt::NoModifier, from);
         for (int step = 1; step <= 10; ++step)
             QTest::mouseMove(window(), from + (to - from) * step / 10, 20);
@@ -1442,6 +1490,112 @@ private slots:
         QTest::keyClick(window(), Qt::Key_Return);
         QTRY_VERIFY(findVisible("programsNotice"));
         QVERIFY(!findVisible("programTitleField"));
+    }
+
+    void programsFitsTheNarrowestWindow()
+    {
+        startOnPrograms();
+        window()->resize(1100, 700);
+        settle();
+        QQuickItem *list = find("programsList");
+        QQuickItem *detail = find("programsDetail");
+        QVERIFY(list && detail);
+        QTRY_COMPARE(list->width(), qreal(300));
+        QVERIFY(detail->width() >= 480);
+        QVERIFY(detail->mapToScene(QPointF(0, 0)).x() >= list->mapToScene(QPointF(list->width(), 0)).x());
+        const qreal detailRight = detail->mapToScene(QPointF(detail->width(), 0)).x();
+        QVERIFY(detailRight <= window()->width());
+        QVERIFY(detail->property("contentWidth").toReal() <= detail->width());
+        for (QQuickItem *card : visibleItems("routineRow"))
+            QVERIFY(card->mapToScene(QPointF(card->width(), 0)).x() <= detailRight + 0.5);
+        // A long routine name wraps to two lines at most, inside its card.
+        QByteArray program = programJson();
+        program.replace(R"("title":"Upper")", R"("title":"Upper body, heavy pressing and pulling with a long name")");
+        server->responses[path("/programs/5")] = program;
+        programs->open(5);
+        QTRY_COMPARE(find("routineTitle")->property("text").toString(),
+                     QStringLiteral("Upper body, heavy pressing and pulling with a long name"));
+        settle();
+        QQuickItem *title = find("routineTitle");
+        QQuickItem *card = visibleItems("routineRow").first();
+        QVERIFY(title->property("lineCount").toInt() <= 2);
+        const QRectF cardBox(card->mapToScene(QPointF(0, 0)), card->size());
+        QVERIFY(cardBox.contains(QRectF(title->mapToScene(QPointF(0, 0)), title->size())));
+    }
+
+    void theRoutineCardsShowTheirPicturesCountsAndNextUp()
+    {
+        // Lower holds Kettlebell Halo (id 5, no pictures); Today says Lower is next up in program 5.
+        QByteArray program = programJson();
+        program.replace(R"({"id":51,"title":"Lower","items":[]})",
+                        R"({"id":51,"title":"Lower","items":[{"id":501,"exerciseId":5,"sets":4,"repsMin":8,"repsMax":12,"targetWeight":null,"targetUnit":null,"targetSeconds":null,"targetDistance":null,"distanceUnit":null,"restSeconds":null,"note":null}]})");
+        server->responses[path("/today")] = todayJson(curlItem());
+        startOnPrograms(program);
+        QTRY_COMPARE(find("programSummary")->property("text").toString(),
+                     QStringLiteral("2 routines, in rotation · Next up: Lower"));
+        settle();
+        const QList<QQuickItem *> cards = visibleItems("routineRow");
+        QCOMPARE(cards.size(), 2);
+        QCOMPARE(findIn(cards[0], "routineSummary")->property("text").toString(), QStringLiteral("1 exercise · 3 sets"));
+        QCOMPARE(findIn(cards[1], "routineSummary")->property("text").toString(), QStringLiteral("1 exercise · 4 sets"));
+        QVERIFY(!findIn(cards[0], "routineNextUp", true));
+        QVERIFY(findIn(cards[1], "routineNextUp", true));
+        QCOMPARE(qvariant_cast<QObject *>(cards[1]->property("border"))->property("color").value<QColor>(),
+                 preferences->property("accentColor").value<QColor>());
+        // The mosaic: six cells a card, the first holding the routine's first picture.
+        QCOMPARE(countVisible("routineMosaicCell"), 12);
+        QTRY_COMPARE(findIn(cards[0], "routineMosaicPicture", true)->property("name").toString(), pictureOne);
+        // An exercise with no pictures shows the placeholder, filling its cell.
+        QQuickItem *halo = findIn(cards[1], "routineMosaicPicture", true);
+        QVERIFY(halo);
+        QVERIFY(halo->width() > 0);
+        QCOMPARE(halo->width(), halo->parentItem()->width());
+        QCOMPARE(halo->height(), halo->parentItem()->height());
+        QVERIFY(findIn(halo, "picturePlaceholder", true));
+        // Deleting a routine lives in its editor now.
+        QVERIFY(!find("routineDelete"));
+    }
+
+    void theRoutinesGoTwoAcrossOnALaptopAndThreeOnAWideWindow()
+    {
+        startOnPrograms();
+        window()->resize(1280, 800);
+        settle();
+        const QList<QQuickItem *> cards = visibleItems("routineRow");
+        QQuickItem *add = find("routineAddCell");
+        QVERIFY(add);
+        QTRY_COMPARE(cards[1]->y(), cards[0]->y());
+        QVERIFY(cards[1]->x() > cards[0]->x());
+        QTRY_VERIFY(add->y() > cards[0]->y());              // two across: "+ Add routine" starts a second row
+        QCOMPARE(find("day-0")->width(), qreal(52));        // the larger day chips
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(add->y(), cards[0]->y());              // three across
+        QTRY_COMPARE(find("day-0")->width(), qreal(68));    // 52 x 1.3 = 67.6
+    }
+
+    void newProgramAsksForTheNameOnlyAfterItIsClicked()
+    {
+        startOnPrograms();
+        QVERIFY(findVisible("newProgramCard"));
+        QVERIFY(!findVisible("newProgramField"));
+        click(find("newProgramCard"));
+        QTRY_VERIFY(findVisible("newProgramField"));
+        QVERIFY(find("newProgramField")->hasActiveFocus());
+        QTest::keyClick(window(), Qt::Key_Escape);
+        QTRY_VERIFY(findVisible("newProgramCard"));
+        QVERIFY(!findVisible("newProgramField"));
+        QVERIFY(requestsTo("POST", "/programs").isEmpty());
+    }
+
+    void thePencilRenamesInPlace()
+    {
+        startOnPrograms();
+        server->methodResponses["PUT " + path("/programs/5")] = programJson();
+        click(find("programRename"));
+        QTRY_VERIFY(find("programTitleField")->hasActiveFocus());
+        type("UL");                                         // the pencil selects the title, so typing replaces it
+        QTest::keyClick(window(), Qt::Key_Return);
+        QTRY_COMPARE(lastBodyTo("PUT", "/programs/5"), QJsonObject({{"title", "UL"}}));
     }
 
     // ---- The shell and Settings ----

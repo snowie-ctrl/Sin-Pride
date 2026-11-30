@@ -318,6 +318,8 @@ export const noRoutines = "No routines yet. Add the first below."
 export const goneElsewhere = "That was changed or removed on another device, so it's been closed here."
 export function routineCount(n) { return n === 1 ? "1 routine" : `${n} routines` }
 export function exerciseCount(n) { return n === 1 ? "1 exercise" : `${n} exercises` }
+export function routinesInRotation(n) { return `${routineCount(n)}, in rotation` }
+export const create = "Create"
 export function deleteProgramQuestion(title) {
     return `Delete ${title}? Its routines go with it. Workouts you've logged keep everything.`
 }

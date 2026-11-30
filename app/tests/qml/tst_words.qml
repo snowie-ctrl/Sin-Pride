@@ -5,6 +5,12 @@ import "../../qml/logic/words.mjs" as Words
 TestCase {
     name: "Words"
 
+    function test_routinesInRotation() {
+        compare(Words.routinesInRotation(2), "2 routines, in rotation")
+        compare(Words.routinesInRotation(1), "1 routine, in rotation")
+        compare(Words.create, "Create")
+    }
+
     function test_catalogWordsReadAsPridesOwn() {
         compare(Words.valueLabel("measure", "weight_reps"), "Weight × reps")
         compare(Words.valueLabel("measure", "distance_time"), "Distance and time")
