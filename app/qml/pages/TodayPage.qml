@@ -4,10 +4,11 @@ import "../logic/words.mjs" as Words
 import "../logic/units.mjs" as Units
 import "../logic/logbook.mjs" as Log
 
-// Today (spec §6, layout T1 "Throne"): the Next up card across the page with the routine's exercises and their
-// targets, then the week. Each visit asks the server again. Each row carries last time's sets and its open suggestion
-// (a gold chip with Take it and Not yet, or a stall's tip with Noted); Log this workout sits at the card's foot; the
-// recent crowns follow the week.
+// Today (facelift spec §3, layout B "Throne + side"). The main column holds Next up: its name at page-title size, when
+// it is planned and how big it is, then one wide card per exercise with its picture on the left and its target, last
+// time and open suggestion on the right (a gold chip with Take it and Not yet, or a stall's tip with Noted). One
+// column of cards, two once the main column is wider than 1100px (base). The side column stays in view while the
+// cards scroll: Log this workout, the week as a list, and the recent crowns. Each visit asks the server again.
 Rectangle {
     id: root
     objectName: "todayPage"
@@ -20,7 +21,7 @@ Rectangle {
     readonly property var nextUp: hasToday ? today.nextUp : null
     // Set while this page's own "empty program" is being made, so only that save moves the person on.
     property bool makingEmpty: false
-    // A line under the card's title: "Earned it" after a step-up is taken, a refusal, or a change made elsewhere.
+    // A line above the heading: "Earned it" after a step-up is taken, a refusal, or a change made elsewhere.
     property string notice: ""
     // Gold is for crowns and suggestions only (spec §7): the "Earned it" line is gold, a refusal or a change made
     // elsewhere is not.
@@ -30,6 +31,24 @@ Rectangle {
     // True from a decision's request to its answer, so a second tap cannot post the same suggestion twice (the second
     // would be refused as already settled, and its words would sit over the true "Earned it").
     property bool pending: false
+
+    // ---- The layout (facelift spec §1, §3) ----
+    readonly property real margin: Preferences.sGapL * 2
+    readonly property int padTop: Math.round(Preferences.sGapL * 1.5)
+    readonly property real contentWidth: Math.min(width - 2 * margin, Preferences.sMaxContent)
+    // The side column shows once there is an answer: the week is there with or without a program.
+    readonly property bool showSide: root.hasToday
+    readonly property int sideWidth: Math.round(360 * Preferences.sizeScale)
+    readonly property int columnGap: Math.round(40 * Preferences.sizeScale)
+    readonly property real mainWidth: showSide ? contentWidth - sideWidth - columnGap : contentWidth
+    readonly property int cardColumns: mainWidth > Math.round(1100 * Preferences.sizeScale) ? 2 : 1
+    readonly property real cardWidth: (mainWidth - (cardColumns - 1) * Preferences.sGapM) / cardColumns
+    readonly property int picWidth: Math.round(220 * Preferences.sizeScale)
+    readonly property int picHeight: Math.round(picWidth * 2 / 3)
+    readonly property int cardPad: Math.round(18 * Preferences.sizeScale)
+    // The heading counts every item next up holds, drawn or not.
+    readonly property var allItems: root.nextUp ? (root.nextUp.items || []) : []
+    readonly property int setTotal: root.allItems.reduce((n, item) => n + (item.sets || 0), 0)
 
     function decide(suggestion, exercise, take) {
         if (root.pending)
@@ -44,14 +63,14 @@ Rectangle {
             Progress.dismiss(suggestion.id)
     }
 
-    // A loss on another device may have been met elsewhere while Today was not on screen; the service keeps it until
-    // a page has said so (milestone 1's carried item: Today says so too, not only Programs).
     // A workout with no routine behind it, or the next up one when there is one (spec §6: any routine, or a free workout).
     function logFree() {
         Workouts.startNew(root.nextUp ? root.nextUp.routineId : 0)
         Nav.navigateTo("log-page")
     }
 
+    // A loss on another device may have been met elsewhere while Today was not on screen; the service keeps it until
+    // a page has said so (milestone 1's carried item: Today says so too, not only Programs).
     function takeGoneNotice() {
         if (Programs.goneNotice.length === 0)
             return
@@ -110,20 +129,24 @@ Rectangle {
         }
     }
 
+    // ---- The main column ----
     Flickable {
         id: flick
-        anchors.fill: parent
-        anchors.margins: Preferences.spacingLarge
+        objectName: "todayMain"
+        x: (root.width - root.contentWidth) / 2
+        width: root.mainWidth
+        height: root.height
         contentWidth: width
-        contentHeight: column.implicitHeight
+        contentHeight: column.implicitHeight + 2 * root.padTop
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
 
         Column {
             id: column
+            y: root.padTop
             width: flick.width
-            spacing: Preferences.spacingLarge
+            spacing: Preferences.sGapL
 
             Text {
                 objectName: "todayNotice"
@@ -133,7 +156,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 color: root.noticeEarned ? Preferences.goldColor : Preferences.textSecondary
                 font.family: Preferences.appFont
-                font.pixelSize: Preferences.fontSizeBody
+                font.pixelSize: Preferences.sBody
             }
 
             Text {
@@ -142,7 +165,7 @@ Rectangle {
                 text: Words.todayLoadingText
                 color: Preferences.textMuted
                 font.family: Preferences.appFont
-                font.pixelSize: Preferences.fontSizeBody
+                font.pixelSize: Preferences.sBody
             }
 
             Panel {
@@ -155,11 +178,12 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     color: Preferences.textPrimary
                     font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeBody
+                    font.pixelSize: Preferences.sBody
                 }
                 ActionButton { objectName: "todayRetry"; text: Words.tryAgain; onClicked: Programs.loadToday() }
             }
 
+            // No program at all: two large choices side by side, and a free workout as a quiet button beneath.
             Panel {
                 objectName: "noProgramCard"
                 visible: root.hasToday && root.program === null && Programs.programs.length === 0
@@ -169,29 +193,35 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     color: Preferences.textPrimary
                     font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeBody
+                    font.pixelSize: Preferences.sBody
                 }
                 Row {
-                    spacing: Preferences.spacingMedium
-                    ActionButton {
+                    id: choices
+                    width: parent.width
+                    spacing: Preferences.sGapM
+                    Choice {
                         objectName: "todayShowIntro"
-                        primary: true
+                        width: (choices.width - choices.spacing) / 2
+                        lead: true
+                        icon: "qrc:/images/crown.svg"
                         text: Words.showIntro
                         onClicked: Nav.navigateTo("intro-page")
                     }
-                    ActionButton {
+                    Choice {
                         objectName: "todayEmptyProgram"
+                        width: (choices.width - choices.spacing) / 2
+                        icon: "qrc:/images/plus.svg"
                         text: Words.startEmptyProgram
                         onClicked: {
                             root.makingEmpty = true
                             Programs.create(Words.myProgram)
                         }
                     }
-                    ActionButton {
-                        objectName: "todayLogFree"
-                        text: Words.logAWorkout
-                        onClicked: root.logFree()
-                    }
+                }
+                ActionButton {
+                    objectName: "todayLogFree"
+                    text: Words.logAWorkout
+                    onClicked: root.logFree()
                 }
             }
 
@@ -204,18 +234,21 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     color: Preferences.textPrimary
                     font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeBody
+                    font.pixelSize: Preferences.sBody
                 }
-                ActionButton {
-                    objectName: "todayPickProgram"
-                    primary: true
-                    text: Words.openPrograms
-                    onClicked: Nav.navigateTo("programs-page")
-                }
-                ActionButton {
-                    objectName: "todayLogFree"
-                    text: Words.logAWorkout
-                    onClicked: root.logFree()
+                Row {
+                    spacing: Preferences.sGapS
+                    ActionButton {
+                        objectName: "todayPickProgram"
+                        primary: true
+                        text: Words.openPrograms
+                        onClicked: Nav.navigateTo("programs-page")
+                    }
+                    ActionButton {
+                        objectName: "todayLogFree"
+                        text: Words.logAWorkout
+                        onClicked: root.logFree()
+                    }
                 }
             }
 
@@ -228,75 +261,72 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     color: Preferences.textPrimary
                     font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeBody
+                    font.pixelSize: Preferences.sBody
                 }
-                ActionButton {
-                    objectName: "todayOpenPrograms"
-                    primary: true
-                    text: Words.openPrograms
-                    onClicked: {
-                        Programs.open(root.program.id)
-                        Nav.navigateTo("programs-page")
+                Row {
+                    spacing: Preferences.sGapS
+                    ActionButton {
+                        objectName: "todayOpenPrograms"
+                        primary: true
+                        text: Words.openPrograms
+                        onClicked: {
+                            Programs.open(root.program.id)
+                            Nav.navigateTo("programs-page")
+                        }
                     }
-                }
-                ActionButton {
-                    objectName: "todayLogFree"
-                    text: Words.logAWorkout
-                    onClicked: root.logFree()
+                    ActionButton {
+                        objectName: "todayLogFree"
+                        text: Words.logAWorkout
+                        onClicked: root.logFree()
+                    }
                 }
             }
 
-            // ---- The Next up card ----
-            Rectangle {
-                id: card
+            // ---- Next up: the heading, then one wide card per exercise ----
+            Column {
+                id: nextUpBlock
                 objectName: "nextUpCard"
                 visible: root.hasToday && root.nextUp !== null
                 width: parent.width
-                height: visible ? cardBody.implicitHeight + 2 * 32 : 0
-                radius: Preferences.cornerRadius
-                color: Preferences.backgroundSecondary
-                border.width: 1
-                border.color: Preferences.borderColor
+                spacing: Preferences.sGapL
 
                 Column {
-                    id: cardBody
-                    x: 32
-                    y: 32
-                    width: card.width - 64
-                    spacing: Preferences.spacingSmall
-
+                    width: parent.width
+                    spacing: Preferences.sGapS
+                    Eyebrow { text: Words.nextUp }
                     Text {
-                        text: Words.nextUp.toUpperCase()
-                        color: Preferences.textMuted
+                        objectName: "nextUpTitle"
+                        width: parent.width
+                        text: root.nextUp ? root.nextUp.title : ""
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        color: Preferences.textPrimary
+                        font.family: Preferences.headingFont
+                        font.pixelSize: Preferences.sTitle
+                    }
+                    Text {
+                        objectName: "nextUpWhen"
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: Words.plannedFor(root.hasToday ? root.today.plannedDay : null, Programs.todayDate)
+                              + " · " + Words.routineSummary(root.allItems.length, root.setTotal)
+                        color: Preferences.textSecondary
                         font.family: Preferences.appFont
-                        font.pixelSize: Preferences.fontSizeCaption
-                        // 0.12 em of the 12 px size.
-                        font.letterSpacing: 12 * 0.12
+                        font.pixelSize: Preferences.sHeading
                     }
+                }
 
-                    Row {
-                        spacing: Preferences.spacingSmall
-                        Text {
-                            id: title
-                            objectName: "nextUpTitle"
-                            text: root.nextUp ? root.nextUp.title : ""
-                            color: Preferences.textPrimary
-                            font.family: Preferences.headingFont
-                            font.pixelSize: 34
-                        }
-                        Text {
-                            objectName: "nextUpWhen"
-                            anchors.baseline: title.baseline
-                            text: "· " + Words.plannedFor(root.hasToday ? root.today.plannedDay : null, Programs.todayDate)
-                            color: Preferences.textSecondary
-                            font.family: Preferences.appFont
-                            font.pixelSize: Preferences.fontSizeHeading
-                        }
-                    }
+                Grid {
+                    id: cards
+                    width: parent.width
+                    columns: root.cardColumns
+                    columnSpacing: Preferences.sGapM
+                    rowSpacing: Preferences.sGapM
 
                     Repeater {
                         model: root.nextUp && ExerciseStore.settled ? root.nextUp.items : []
-                        Item {
+                        Rectangle {
                             id: row
                             required property var modelData
                             required property int index
@@ -307,177 +337,131 @@ Rectangle {
                             readonly property bool stall: suggestion !== null && suggestion.kind === "stall"
                             readonly property string measure: modelData.measure || row.exercise.measure || ""
                             objectName: "todayItem"
-                            width: cardBody.width
-                            height: Math.max(56, info.implicitHeight, side.implicitHeight) + 2 * Preferences.spacingMedium
-
-                            Rectangle {
-                                visible: row.index > 0
-                                width: parent.width
-                                height: 1
-                                color: Preferences.borderColor
-                            }
+                            width: root.cardWidth
+                            height: Math.max(root.picHeight + 2, info.implicitHeight + 2 * root.cardPad)
+                            radius: Preferences.sRadius
+                            color: Preferences.backgroundSecondary
+                            border.width: 1
+                            // A card holding an open suggestion has the gold border (spec §2's card meanings).
+                            border.color: row.suggestion !== null ? Preferences.goldColor : Preferences.borderColor
 
                             PictureFrame {
                                 id: pic
-                                x: 0
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 56
-                                height: 56
+                                objectName: "todayItemPicture"
+                                x: 1
+                                y: 1
+                                width: root.picWidth
+                                height: row.height - 2
+                                radius: Math.max(0, Preferences.sRadius - 1)
                                 name: row.exercise.pictures && row.exercise.pictures.length > 0 ? row.exercise.pictures[0] : ""
                             }
+
                             Column {
                                 id: info
-                                anchors { left: pic.right; leftMargin: Preferences.spacingMedium; verticalCenter: parent.verticalCenter }
-                                width: Math.max(160, row.width - pic.width - side.width - 2 * Preferences.spacingMedium)
-                                spacing: 2
+                                x: pic.x + pic.width + root.cardPad
+                                y: root.cardPad
+                                width: row.width - x - root.cardPad
+                                spacing: Math.round(4 * Preferences.sizeScale)
+
                                 Text {
                                     objectName: "todayItemName"
                                     width: parent.width
-                                    elide: Text.ElideRight
                                     text: row.exercise.name || Words.unknownExercise
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
                                     color: Preferences.textPrimary
                                     font.family: Preferences.appFont
-                                    font.pixelSize: Preferences.fontSizeBody
+                                    font.pixelSize: Preferences.sName
                                     font.weight: Font.DemiBold
                                 }
                                 Text {
                                     objectName: "todayItemTarget"
+                                    width: parent.width
+                                    elide: Text.ElideRight
                                     text: Units.target(row.modelData, row.measure)
-                                    color: Preferences.textSecondary
+                                    color: Preferences.textPrimary
                                     font.family: Preferences.appFont
-                                    font.pixelSize: Preferences.fontSizeLabel
+                                    font.pixelSize: Preferences.sTarget
+                                    font.weight: Font.DemiBold
+                                    font.features: { "tnum": 1 }
                                 }
                                 Text {
                                     objectName: "todayItemLast"
                                     visible: text.length > 0
+                                    width: parent.width
+                                    wrapMode: Text.WordWrap
                                     text: row.modelData.last ? Words.lastTime(Log.setsLine(row.modelData.last.sets, row.measure, Profile.profile.units)) : ""
                                     color: Preferences.textMuted
                                     font.family: Preferences.appFont
-                                    font.pixelSize: Preferences.fontSizeCaption
+                                    font.pixelSize: Preferences.sLabel
                                 }
-                            }
-                            Row {
-                                id: side
-                                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                                spacing: Preferences.spacingSmall
                                 Text {
                                     objectName: "todayItemGone"
                                     visible: row.gone
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width
                                     text: Words.leftCatalog
                                     color: Preferences.textMuted
                                     font.family: Preferences.appFont
-                                    font.pixelSize: Preferences.fontSizeLabel
+                                    font.pixelSize: Preferences.sLabel
                                 }
-                                GoldChip {
-                                    objectName: "todayItemSuggestion"
-                                    visible: row.stepUp
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: row.stepUp ? Words.suggestionChip(Log.lastShort(row.modelData.last, row.measure),
-                                                                            Log.proposal(row.suggestion)) : ""
+
+                                // The suggestion, at the card's foot.
+                                Item {
+                                    visible: foot.visible
+                                    width: 1
+                                    height: Preferences.sGapS
                                 }
-                                ActionButton {
-                                    objectName: "todayTakeIt"
-                                    visible: row.stepUp
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    compact: true
-                                    enabled: !root.pending
-                                    gold: true
-                                    text: Words.takeIt
-                                    onClicked: root.decide(row.suggestion, row.exercise, true)
-                                }
-                                ActionButton {
-                                    objectName: "todayNotYet"
-                                    visible: row.stepUp
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    compact: true
-                                    enabled: !root.pending
-                                    text: Words.notYet
-                                    onClicked: root.decide(row.suggestion, row.exercise, false)
-                                }
-                                Text {
-                                    objectName: "todayStall"
-                                    visible: row.stall
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 360
-                                    wrapMode: Text.WordWrap
-                                    textFormat: Text.StyledText
-                                    text: "<b><font color=\"" + Preferences.goldColor + "\">" + Words.holdingSteady + "</font></b> " + Words.stallTip
-                                    color: Preferences.textSecondary
-                                    font.family: Preferences.appFont
-                                    font.pixelSize: Preferences.fontSizeLabel
-                                }
-                                ActionButton {
-                                    objectName: "todayNoted"
-                                    visible: row.stall
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    compact: true
-                                    enabled: !root.pending
-                                    text: Words.noted
-                                    onClicked: root.decide(row.suggestion, row.exercise, false)
+                                Flow {
+                                    id: foot
+                                    visible: row.stepUp || row.stall
+                                    width: parent.width
+                                    spacing: Preferences.sGapS
+
+                                    GoldChip {
+                                        objectName: "todayItemSuggestion"
+                                        visible: row.stepUp
+                                        text: row.stepUp ? Words.suggestionChip(Log.lastShort(row.modelData.last, row.measure),
+                                                                                Log.proposal(row.suggestion)) : ""
+                                    }
+                                    ActionButton {
+                                        objectName: "todayTakeIt"
+                                        visible: row.stepUp
+                                        compact: true
+                                        enabled: !root.pending
+                                        gold: true
+                                        text: Words.takeIt
+                                        onClicked: root.decide(row.suggestion, row.exercise, true)
+                                    }
+                                    ActionButton {
+                                        objectName: "todayNotYet"
+                                        visible: row.stepUp
+                                        compact: true
+                                        enabled: !root.pending
+                                        text: Words.notYet
+                                        onClicked: root.decide(row.suggestion, row.exercise, false)
+                                    }
+                                    Text {
+                                        objectName: "todayStall"
+                                        visible: row.stall
+                                        width: foot.width
+                                        wrapMode: Text.WordWrap
+                                        textFormat: Text.StyledText
+                                        text: "<b><font color=\"" + Preferences.goldColor + "\">" + Words.holdingSteady + "</font></b> " + Words.stallTip
+                                        color: Preferences.textSecondary
+                                        font.family: Preferences.appFont
+                                        font.pixelSize: Preferences.sLabel
+                                    }
+                                    ActionButton {
+                                        objectName: "todayNoted"
+                                        visible: row.stall
+                                        compact: true
+                                        enabled: !root.pending
+                                        text: Words.noted
+                                        onClicked: root.decide(row.suggestion, row.exercise, false)
+                                    }
                                 }
                             }
-                        }
-                    }
-                    Item { width: 1; height: Preferences.spacingSmall }
-                    Rectangle { width: cardBody.width; height: 1; color: Preferences.borderColor }
-                    Item { width: 1; height: Preferences.spacingSmall }
-                    ActionButton {
-                        objectName: "logThisWorkout"
-                        primary: true
-                        implicitHeight: 44
-                        text: Words.logThisWorkout
-                        onClicked: {
-                            Workouts.startNew(root.nextUp.routineId)
-                            Nav.navigateTo("log-page")
-                        }
-                    }
-                }
-            }
-
-            // ---- The week ----
-            Column {
-                width: parent.width
-                spacing: Preferences.spacingSmall
-                visible: root.hasToday
-                Text {
-                    text: Words.thisWeek.toUpperCase()
-                    color: Preferences.textMuted
-                    font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeCaption
-                    font.letterSpacing: 12 * 0.12
-                }
-                WeekStrip {
-                    width: parent.width
-                    days: root.hasToday ? root.today.week : []
-                    todayIso: Programs.todayDate
-                }
-            }
-
-            // ---- Recent crowns ----
-            Column {
-                objectName: "crownsRow"
-                width: parent.width
-                spacing: Preferences.spacingSmall
-                visible: root.hasToday && (root.today.crowns || []).length > 0
-                Text {
-                    text: Words.recentCrowns.toUpperCase()
-                    color: Preferences.textMuted
-                    font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeCaption
-                    font.letterSpacing: 12 * 0.12
-                }
-                Flow {
-                    width: parent.width
-                    spacing: Preferences.spacingMedium
-                    Repeater {
-                        model: root.hasToday ? (root.today.crowns || []) : []
-                        CrownCard {
-                            required property var modelData
-                            objectName: "crownCard"
-                            name: root.exerciseOf(modelData).name || Words.unknownExercise
-                            record: Log.recordText(modelData)
-                            when: Words.crownWhen(modelData.performedOn, Programs.todayDate)
                         }
                     }
                 }
@@ -485,23 +469,171 @@ Rectangle {
         }
     }
 
-    // A plain card for the states that hold only a sentence and a button or two.
+    // ---- The side column: stays in view while the cards scroll ----
+    Flickable {
+        id: side
+        objectName: "todaySide"
+        visible: root.showSide
+        x: flick.x + root.mainWidth + root.columnGap
+        width: root.sideWidth
+        height: root.height
+        contentWidth: width
+        contentHeight: sideColumn.implicitHeight + 2 * root.padTop
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        Column {
+            id: sideColumn
+            y: root.padTop
+            width: side.width
+            spacing: Preferences.sGapL
+
+            ActionButton {
+                objectName: "logThisWorkout"
+                visible: root.hasToday && root.nextUp !== null
+                width: parent.width
+                implicitHeight: Math.round(52 * Preferences.sizeScale)
+                primary: true
+                text: Words.logThisWorkout
+                onClicked: {
+                    Workouts.startNew(root.nextUp.routineId)
+                    Nav.navigateTo("log-page")
+                }
+            }
+
+            Panel {
+                objectName: "todayWeek"
+                visible: root.hasToday
+                Eyebrow { text: Words.thisWeek }
+                WeekStrip {
+                    width: parent.width
+                    days: root.hasToday ? root.today.week : []
+                    todayIso: Programs.todayDate
+                }
+            }
+
+            Panel {
+                objectName: "crownsRow"
+                visible: root.hasToday && (root.today.crowns || []).length > 0
+                Eyebrow { text: Words.recentCrowns }
+                Repeater {
+                    model: root.hasToday ? (root.today.crowns || []) : []
+                    CrownLine {
+                        required property var modelData
+                        objectName: "crownCard"
+                        name: root.exerciseOf(modelData).name || Words.unknownExercise
+                        record: Log.recordText(modelData)
+                        when: Words.crownWhen(modelData.performedOn, Programs.todayDate)
+                    }
+                }
+            }
+        }
+    }
+
+    // A plain card holding a few lines and buttons: the states without next up, and the side column's panels.
     component Panel: Rectangle {
         id: panel
         default property alias content: body.data
         width: parent ? parent.width : 0
-        height: visible ? body.implicitHeight + 2 * Preferences.spacingLarge : 0
-        radius: Preferences.cornerRadius
+        height: visible ? body.implicitHeight + 2 * Preferences.sGapL : 0
+        radius: Preferences.sRadius
         color: Preferences.backgroundSecondary
         border.width: 1
         border.color: Preferences.borderColor
 
         Column {
             id: body
-            x: Preferences.spacingLarge
-            y: Preferences.spacingLarge
-            width: panel.width - 2 * Preferences.spacingLarge
-            spacing: Preferences.spacingMedium
+            x: Preferences.sGapL
+            y: Preferences.sGapL
+            width: panel.width - 2 * Preferences.sGapL
+            spacing: Preferences.sGapM
+        }
+    }
+
+    // One of the two large choices with no program (spec §3 Today): an icon and the words, the whole card a button.
+    // The lead choice has the accent border.
+    component Choice: Rectangle {
+        id: choice
+        property string text: ""
+        property url icon
+        property bool lead: false
+        signal clicked()
+
+        height: Math.round(132 * Preferences.sizeScale)
+        radius: Preferences.sRadius
+        color: choiceMouse.containsMouse ? Preferences.backgroundTertiary : Preferences.backgroundPrimary
+        border.width: 1
+        border.color: choice.lead ? Preferences.accentColor : Preferences.borderColor
+        Accessible.role: Accessible.Button
+        Accessible.name: choice.text
+
+        Column {
+            anchors.centerIn: parent
+            width: parent.width - 2 * Preferences.sGapL
+            spacing: Preferences.sGapS
+            TintedIcon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                source: choice.icon
+                size: Math.round(28 * Preferences.sizeScale)
+                color: choice.lead ? Preferences.accentColor : Preferences.textMuted
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                text: choice.text
+                color: Preferences.textPrimary
+                font.family: Preferences.headingFont
+                font.pixelSize: Preferences.sHeading
+            }
+        }
+
+        MouseArea {
+            id: choiceMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: choice.clicked()
+        }
+    }
+
+    // One recent crown on its own line (spec §3 Today): the gold crown, the exercise and its record, and the day.
+    component CrownLine: Item {
+        id: line
+        property string name: ""
+        property string record: ""
+        property string when: ""
+
+        width: parent ? parent.width : 0
+        height: Math.max(crownIcon.height, words.implicitHeight)
+
+        TintedIcon {
+            id: crownIcon
+            anchors.verticalCenter: parent.verticalCenter
+            source: "qrc:/images/crown.svg"
+            size: Math.round(22 * Preferences.sizeScale)
+            color: Preferences.goldColor
+        }
+        Column {
+            id: words
+            anchors { left: crownIcon.right; leftMargin: Preferences.sGapM; right: parent.right; verticalCenter: parent.verticalCenter }
+            spacing: Math.round(2 * Preferences.sizeScale)
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: line.name + " · " + line.record
+                color: Preferences.textPrimary
+                font.family: Preferences.appFont
+                font.pixelSize: Preferences.sBody
+                font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width
+                text: line.when
+                color: Preferences.textMuted
+                font.family: Preferences.appFont
+                font.pixelSize: Preferences.sLabel
+            }
         }
     }
 }

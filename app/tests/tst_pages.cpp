@@ -173,6 +173,22 @@ class TestPages : public QObject
         return found;
     }
 
+    // Every visible item with this objectName, in the order the tree holds them (a Grid's cells in their order).
+    QList<QQuickItem *> visibleItems(const QString &name) const
+    {
+        QList<QQuickItem *> found;
+        if (!window())
+            return found;
+        QList<QQuickItem *> pending{window()->contentItem()};
+        while (!pending.isEmpty()) {
+            QQuickItem *item = pending.takeFirst();
+            if (item->objectName() == name && item->isVisible())
+                found << item;
+            pending += item->childItems();
+        }
+        return found;
+    }
+
     // A long page (Settings) holds controls below the window's edge; a click there would miss. Scrolls every Flickable
     // above the item just far enough to show it.
     static void scrollIntoView(QQuickItem *item)
@@ -416,6 +432,19 @@ private slots:
   "targetSeconds":null,"targetDistance":null,"distanceUnit":null,"restSeconds":90,"note":null}])";
     }
 
+    // n copies of the curl row, each with its own id, for a Today with more than one card.
+    static QByteArray curlItems(int n)
+    {
+        QByteArray list = "[";
+        for (int i = 0; i < n; ++i) {
+            QByteArray one = QByteArray(curlItem()).mid(1);   // without the opening [
+            one.chop(1);                                      // and the closing ]
+            one.replace("\"id\":510", "\"id\":" + QByteArray::number(600 + i));
+            list += (i ? "," : "") + one;
+        }
+        return list + "]";
+    }
+
     // The curl row as milestone 3's Today sends it: last time three sets of 135 x 12, and an open step-up to 140.
     static const char *curlItemWithLast(const char *kind = "increase")
     {
@@ -439,7 +468,7 @@ private slots:
         startOnToday();
         QTRY_VERIFY(findVisible("nextUpCard"));
         QCOMPARE(find("nextUpTitle")->property("text").toString(), QStringLiteral("Lower"));
-        QCOMPARE(find("nextUpWhen")->property("text").toString(), QStringLiteral("· planned for Thursday"));
+        QCOMPARE(find("nextUpWhen")->property("text").toString(), QStringLiteral("planned for Thursday · 1 exercise · 3 sets"));
         QTRY_COMPARE(countVisible("todayItem"), 1);
         QCOMPARE(find("todayItemName")->property("text").toString(), QStringLiteral("Barbell Curl"));
         QCOMPARE(find("todayItemTarget")->property("text").toString(), QStringLiteral("3 × 8–12 · 135 lb"));
@@ -450,7 +479,7 @@ private slots:
     {
         server->responses[path("/today")] = todayJson(curlItem(), "null");
         startOnToday();
-        QTRY_COMPARE(find("nextUpWhen")->property("text").toString(), QStringLiteral("· whenever you're ready"));
+        QTRY_COMPARE(find("nextUpWhen")->property("text").toString(), QStringLiteral("whenever you're ready · 1 exercise · 3 sets"));
     }
 
     void theWeekStripShowsDoneAndPlannedAndNeverAMiss()
@@ -463,6 +492,14 @@ private slots:
         QVERIFY(find("dayCell-3")->property("planned").toBool());
         // Wednesday is neither done nor planned: no marker at all, and no word for it.
         QVERIFY(!findIn(find("dayCell-2"), "dayMarker", true));
+        // A list, one row per day: the state on the right, Done in the accent, Today on today's row.
+        settle();   // the column places its rows on the next polish
+        QVERIFY(find("dayCell-1")->y() > find("dayCell-0")->y());
+        QQuickItem *done = findIn(find("dayCell-0"), "dayMarker", true);
+        QVERIFY(done);
+        QCOMPARE(done->property("text").toString(), QStringLiteral("Done"));
+        QCOMPARE(done->property("color").value<QColor>(), preferences->property("accentColor").value<QColor>());
+        QCOMPARE(findIn(find("dayCell-1"), "dayMarker", true)->property("text").toString(), QStringLiteral("Today"));
     }
 
     void todayAsksWithTheAppsOwnDate()
@@ -639,6 +676,125 @@ private slots:
         QTRY_COMPARE(find("todayNotice")->property("text").toString(),
                      QStringLiteral("That was changed or removed on another device, so it's been closed here."));
         QVERIFY(programs->goneNotice().isEmpty());
+    }
+
+    void todayFitsTheNarrowestWindowAndALongNameWraps()
+    {
+        server->responses[path("/exercises")] =
+            "{\"status\":\"ok\",\"data\":[" + sandbag(900, "Dumbbell Seated One-Leg Calf Raise") + "]}";
+        server->responses[path("/today")] = todayJson(R"([{"id":513,"exerciseId":900,"sets":3,"repsMin":null,"repsMax":null,
+ "targetWeight":null,"targetUnit":null,"targetSeconds":600,"targetDistance":1.5,"distanceUnit":"km","restSeconds":null,"note":null}])");
+        startOnToday();
+        window()->resize(1100, 700);
+        QTRY_COMPARE(countVisible("todayItem"), 1);
+        QTRY_COMPARE(find("todayItemName")->property("text").toString(), QStringLiteral("Dumbbell Seated One-Leg Calf Raise"));
+        settle();
+        QQuickItem *main = find("todayMain");
+        QQuickItem *side = find("todaySide");
+        QVERIFY(main && side);
+        // The side column keeps its 360px and the main column keeps at least 480px; nothing scrolls sideways.
+        QTRY_VERIFY(main->width() >= 480);
+        QCOMPARE(side->width(), qreal(360));
+        QVERIFY(side->mapToScene(QPointF(0, 0)).x() >= main->mapToScene(QPointF(main->width(), 0)).x());
+        QVERIFY(side->mapToScene(QPointF(side->width(), 0)).x() <= window()->width());
+        QVERIFY(main->property("contentWidth").toReal() <= main->width());
+        // The long name wraps to at most two lines, inside its card, above the target.
+        QQuickItem *card = find("todayItem");
+        QQuickItem *name = find("todayItemName");
+        QQuickItem *target = find("todayItemTarget");
+        QVERIFY(name->property("lineCount").toInt() <= 2);
+        const QRectF cardBox(card->mapToScene(QPointF(0, 0)), card->size());
+        const QRectF nameBox(name->mapToScene(QPointF(0, 0)), name->size());
+        QVERIFY(cardBox.contains(nameBox));
+        QVERIFY(nameBox.bottom() <= target->mapToScene(QPointF(0, 0)).y());
+    }
+
+    void aTodayPictureIs220WideAndThePlaceholderFillsIt()
+    {
+        // Kettlebell Halo (id 5) has no pictures.
+        server->responses[path("/today")] = todayJson(R"([{"id":512,"exerciseId":5,"sets":3,"repsMin":8,"repsMax":12,
+ "targetWeight":null,"targetUnit":null,"targetSeconds":null,"targetDistance":null,"distanceUnit":null,"restSeconds":null,"note":null}])");
+        startOnToday();
+        QTRY_COMPARE(countVisible("todayItem"), 1);
+        settle();
+        QQuickItem *card = find("todayItem");
+        QQuickItem *frame = find("todayItemPicture");
+        QVERIFY(frame);
+        QCOMPARE(frame->width(), qreal(220));
+        QVERIFY(frame->height() >= 146);                       // 3:2 at least: 220 × 2/3
+        QCOMPARE(frame->height(), card->height() - 2);         // the picture fills the card's left side
+        QVERIFY(findIn(frame, "picturePlaceholder", true));
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(find("todayItemPicture")->width(), qreal(286));   // 220 × 1.3
+    }
+
+    void theCardsGoTwoAcrossOnAWideWindow()
+    {
+        server->responses[path("/today")] = todayJson(curlItems(2));
+        startOnToday();
+        QTRY_COMPARE(countVisible("todayItem"), 2);
+        settle();
+        QList<QQuickItem *> cards = visibleItems("todayItem");
+        // 1600 wide: the main column is about 1020px, under 1100, so one column.
+        QCOMPARE(cards[0]->x(), cards[1]->x());
+        QVERIFY(cards[1]->y() > cards[0]->y());
+        window()->resize(2560, 1440);
+        QTRY_VERIFY(visibleItems("todayItem")[1]->x() > visibleItems("todayItem")[0]->x());
+        cards = visibleItems("todayItem");
+        QCOMPARE(cards[0]->y(), cards[1]->y());
+    }
+
+    void theSideColumnStaysWhileTheCardsScroll()
+    {
+        server->responses[path("/today")] = todayJson(curlItems(6));
+        startOnToday();
+        window()->resize(1100, 700);
+        QTRY_COMPARE(countVisible("todayItem"), 6);
+        settle();
+        QQuickItem *main = find("todayMain");
+        QQuickItem *log = find("logThisWorkout");
+        QVERIFY(main && log);
+        QVERIFY(main->property("contentHeight").toReal() > main->height());
+        QTest::qWait(250);   // the page's own 180 ms fade-in slides it 8px; measure once it has stopped
+        // Log this workout is the side column's own, full width.
+        QCOMPARE(log->width(), find("todaySide")->width());
+        const qreal logY = log->mapToScene(QPointF(0, 0)).y();
+        const qreal cardY = find("todayItem")->mapToScene(QPointF(0, 0)).y();
+        main->setProperty("contentY", 200);
+        settle();
+        QCOMPARE(log->mapToScene(QPointF(0, 0)).y(), logY);
+        QVERIFY(find("todayItem")->mapToScene(QPointF(0, 0)).y() < cardY);
+    }
+
+    void aCardWithAnOpenSuggestionHasTheGoldBorder()
+    {
+        server->responses[path("/today")] = todayJson(curlItemWithLast());
+        startOnToday();
+        QTRY_VERIFY(findVisible("todayTakeIt"));
+        auto borderOf = [](QQuickItem *item) {
+            return qvariant_cast<QObject *>(item->property("border"))->property("color").value<QColor>();
+        };
+        QCOMPARE(borderOf(find("todayItem")), preferences->property("goldColor").value<QColor>());
+        // The suggestion sits at the card's foot, under the name.
+        QVERIFY(find("todayTakeIt")->mapToScene(QPointF(0, 0)).y() > find("todayItemName")->mapToScene(QPointF(0, 0)).y());
+    }
+
+    void withNoProgramTheTwoChoicesSitSideBySideAndTheWeekStillShows()
+    {
+        startOnToday();
+        QTRY_VERIFY(findVisible("noProgramCard"));
+        settle();
+        QQuickItem *intro = find("todayShowIntro");
+        QQuickItem *empty = find("todayEmptyProgram");
+        QQuickItem *log = findVisible("todayLogFree");
+        QVERIFY(intro && empty && log);
+        QCOMPARE(intro->mapToScene(QPointF(0, 0)).y(), empty->mapToScene(QPointF(0, 0)).y());
+        QVERIFY(empty->mapToScene(QPointF(0, 0)).x() > intro->mapToScene(QPointF(intro->width(), 0)).x());
+        QVERIFY(log->mapToScene(QPointF(0, 0)).y() > intro->mapToScene(QPointF(0, intro->height())).y());
+        QVERIFY(findVisible("weekStrip"));
+        QVERIFY(!findVisible("logThisWorkout"));
+        click(intro);
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("intro-page"));
     }
 
     static QByteArray twoPrograms()
