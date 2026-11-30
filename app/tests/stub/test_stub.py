@@ -120,6 +120,11 @@ def test_theProfileIsReadAndChanged(client):
     assert refused.status_code == 400 and refused.get_json()["field"] == "daysPerWeek"
 
 
+def test_aNewStubPersonHasEveryPieceOfEquipment(client):
+    data = send(client, "get", "/profile").get_json()["data"]
+    assert data["equipment"] == list(stub.words.EQUIPMENT)
+
+
 def test_aSignUpStartsWithTheIntroPending(client):
     token = client.post(API + "/auth", json={"username": "newbie", "password": "long-enough", "fingerprint": "x",
                                              "key": "stub-key"}).get_json()["token"]
