@@ -15,6 +15,10 @@ ApplicationWindow {
     color: Preferences.backgroundPrimary
     font.family: Preferences.appFont
 
+    // The size step follows the window (facelift spec §1).
+    onWidthChanged: Preferences.setWindowWidth(width)
+    Component.onCompleted: Preferences.setWindowWidth(width)
+
     // Which top-level page is showing, by name.
     property string topPage: "login-page"
 

@@ -98,6 +98,24 @@ Preferences::Preferences(QObject *parent) : QObject(parent)
         if (property.hasNotifySignal())
             connect(this, property.notifySignal(), this, saveSlot, Qt::UniqueConnection);
     }
+
+    // A base size changed in Settings moves its scaled token too.
+    for (auto signal : {&Preferences::fontSizeDisplayChanged, &Preferences::fontSizeHeadingChanged,
+                        &Preferences::fontSizeBodyChanged, &Preferences::fontSizeLabelChanged,
+                        &Preferences::fontSizeCaptionChanged, &Preferences::spacingSmallChanged,
+                        &Preferences::spacingMediumChanged, &Preferences::spacingLargeChanged,
+                        &Preferences::cornerRadiusChanged, &Preferences::controlRadiusChanged,
+                        &Preferences::tileWidthChanged})
+        connect(this, signal, this, &Preferences::scaledChanged);
+}
+
+void Preferences::setWindowWidth(int width)
+{
+    const double next = width >= WideWindow ? WideScale : 1.0;
+    if (qFuzzyCompare(next, m_sizeScale))
+        return;
+    m_sizeScale = next;
+    emit scaledChanged();
 }
 
 Preferences::~Preferences()
