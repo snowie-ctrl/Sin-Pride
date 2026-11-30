@@ -2165,7 +2165,7 @@ private slots:
         QVERIFY(checked.contains(QStringLiteral("Barbell Bench Press - Medium Grip")));
     }
 
-    // ---- The Exercise page and Ctrl+K ----
+    // ---- The Exercise page ----
 
     void aTileOpensItsExercise()
     {
@@ -2189,9 +2189,9 @@ private slots:
         startSignedIn();
         catalog->open(1);
         nav->navigateTo("exercise-page");
-        QTRY_VERIFY(findVisible("pictureChip1"));
+        QTRY_VERIFY(findVisible("pictureThumb1"));
         QCOMPARE(find("exercisePicture")->property("name").toString(), pictureOne);
-        click(find("pictureChip1"));
+        click(find("pictureThumb1"));
         QTRY_COMPARE(find("exercisePicture")->property("name").toString(), pictureTwo);
     }
 
@@ -2215,6 +2215,8 @@ private slots:
         catalog->open(5);
         nav->navigateTo("exercise-page");
         QTRY_VERIFY(findVisible("exerciseNoHistory"));
+        QCOMPARE(find("exerciseNoHistory")->property("text").toString(),
+                 QStringLiteral("Not logged yet. Its records start with the first workout."));
         QCOMPARE(countVisible("exerciseRecord"), 0);
     }
 
@@ -2226,7 +2228,7 @@ private slots:
         QTRY_VERIFY(findVisible("exercisePage"));
         QCOMPARE(find("exercisePicture")->property("name").toString(), QString());
         QVERIFY(findIn(find("exercisePicture"), "picturePlaceholder", true));
-        QVERIFY(!findVisible("pictureChip0"));
+        QVERIFY(!findVisible("pictureThumb0"));
         QVERIFY(findVisible("exerciseNoSteps"));
         QVERIFY(!findVisible("exerciseSecondary"));
     }
@@ -2261,6 +2263,128 @@ private slots:
         QTRY_VERIFY(findVisible("catalogPage"));
         // The filters are as they were left.
         QTRY_COMPARE(countVisible("exerciseTile"), 1);
+    }
+
+    void thePictureFillsItsFrameAndRealThumbnailsSwitchIt()
+    {
+        startSignedIn();
+        catalog->open(1);
+        nav->navigateTo("exercise-page");
+        QTRY_VERIFY(findVisible("exercisePicture"));
+        settle();
+        QQuickItem *picture = find("exercisePicture");
+        // About 55 : 45 of the page column (1.25 : 1) beside a 40px gap (scaled); the column is capped at sMaxContent.
+        const auto expectedWidth = [&] {
+            const qreal scale = preferences->sizeScale();
+            const qreal column = qMin(find("exercisePage")->width() - 4 * preferences->property("sGapL").toInt(),
+                                      qreal(preferences->property("sMaxContent").toInt()));
+            return qRound((column - qRound(40 * scale)) * 1.25 / 2.25);
+        };
+        // 1600 wide (the fixture's window): 767px, in a 3:2 frame the picture fills with no dark bands.
+        QTRY_COMPARE(qRound(picture->width()), expectedWidth());
+        QCOMPARE(qRound(picture->height()), qRound(picture->width() * 2 / 3));
+        QCOMPARE(picture->property("fillMode").toInt(), 2);    // Image.PreserveAspectCrop
+        const int base = qRound(picture->width());
+        // The facts sit to its right.
+        QVERIFY(find("exerciseName")->mapToScene(QPointF(0, 0)).x()
+                >= picture->mapToScene(QPointF(picture->width(), 0)).x());
+
+        // Real thumbnails, 120px wide at base (3:2), replace the "1 of 2" chips; the current one is marked.
+        QQuickItem *first = find("pictureThumb0");
+        QQuickItem *second = find("pictureThumb1");
+        QVERIFY(first && second);
+        QVERIFY(!find("pictureChip0"));
+        QCOMPARE(qRound(first->width()), 120);
+        QCOMPARE(qRound(first->height()), 80);
+        QVERIFY(first->property("current").toBool());
+        QVERIFY(!second->property("current").toBool());
+        click(second);
+        QTRY_COMPARE(picture->property("name").toString(), pictureTwo);
+        QVERIFY(second->property("current").toBool());
+        QVERIFY(!first->property("current").toBool());
+
+        // On a maximised 27" the size step and the wider column make it bigger (1242px).
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(preferences->sizeScale(), 1.3);
+        QTRY_COMPARE(qRound(picture->width()), expectedWidth());
+        QVERIFY(qRound(picture->width()) > base);
+        QCOMPARE(qRound(picture->height()), qRound(picture->width() * 2 / 3));
+        QTRY_COMPARE(qRound(first->width()), 156);           // 120 × 1.3
+    }
+
+    void anExerciseWithNoPicturesFillsItsFrameWithThePlaceholder()
+    {
+        // Review focus 4, at the narrowest window (review focus 2).
+        startSignedIn();
+        window()->resize(1100, 700);
+        catalog->open(5);
+        nav->navigateTo("exercise-page");
+        QTRY_VERIFY(findVisible("exercisePicture"));
+        settle();
+        QQuickItem *frame = find("exercisePicture");
+        QQuickItem *placeholder = findIn(frame, "picturePlaceholder", true);
+        QVERIFY(placeholder);
+        // The frame keeps its whole 3:2 slot with nothing to show (489 × 326 here).
+        const qreal column = qMin(find("exercisePage")->width() - 4 * preferences->property("sGapL").toInt(),
+                                  qreal(preferences->property("sMaxContent").toInt()));
+        QTRY_COMPARE(qRound(frame->width()), qRound((column - 40) * 1.25 / 2.25));
+        QCOMPARE(qRound(frame->height()), qRound(frame->width() * 2 / 3));
+        // The placeholder follows the slot's size and sits in its middle.
+        QVERIFY(qAbs(placeholder->width() - qMin(frame->width(), frame->height()) * 0.35) <= 1);
+        const QPointF centre = placeholder->mapToItem(frame, QPointF(placeholder->width() / 2, placeholder->height() / 2));
+        QVERIFY(qAbs(centre.x() - frame->width() / 2) <= 1);
+        QVERIFY(qAbs(centre.y() - frame->height() / 2) <= 1);
+        // No pictures, so no thumbnails; the facts column beside it still has room to read.
+        QVERIFY(!findVisible("pictureThumb0"));
+        QVERIFY(find("exerciseName")->width() >= 300);
+    }
+
+    void theFactsAreChipsWithTheMainMuscleFilledAndTheStepsBelow()
+    {
+        startSignedIn();
+        catalog->open(1);
+        nav->navigateTo("exercise-page");
+        QTRY_VERIFY(findVisible("exercisePrimary"));
+        settle();
+        const auto chips = [&](const char *group) {
+            QList<QQuickItem *> found;
+            QList<QQuickItem *> pending{find(group)};
+            while (!pending.isEmpty()) {
+                QQuickItem *item = pending.takeFirst();
+                if (item->objectName() == QLatin1String("factChip") && item->isVisible())
+                    found << item;
+                pending += item->childItems();
+            }
+            return found;
+        };
+        const QColor subtle = preferences->property("accentSubtle").value<QColor>();
+        // Works: the main muscle, filled; Also works and Equipment outlined.
+        QCOMPARE(chips("exercisePrimary").size(), 1);
+        QCOMPARE(chips("exercisePrimary").first()->property("text").toString(), QStringLiteral("Biceps"));
+        QCOMPARE(chips("exercisePrimary").first()->property("color").value<QColor>(), subtle);
+        QCOMPARE(chips("exerciseSecondary").size(), 1);
+        QVERIFY(chips("exerciseSecondary").first()->property("color").value<QColor>() != subtle);
+        QCOMPARE(chips("exerciseEquipment").size(), 1);
+        QCOMPARE(chips("exerciseEquipment").first()->property("text").toString(), QStringLiteral("Barbell"));
+        // The level, measure and region as chips under the name.
+        QCOMPARE(chips("exerciseSummary").size(), 3);
+        QCOMPARE(chips("exerciseSummary").at(1)->property("text").toString(), QStringLiteral("Weight × reps"));
+        // Add to a routine… is the page's main button, under the summary.
+        QQuickItem *add = find("addToRoutine");
+        QVERIFY(add->property("primary").toBool());
+        QVERIFY(add->mapToScene(QPointF(0, 0)).y() > find("exerciseSummary")->mapToScene(QPointF(0, 0)).y());
+        // How it's done sits below both columns, from the pictures' left edge, at a readable width.
+        QQuickItem *step = find("exerciseStep");
+        QQuickItem *picture = find("exercisePicture");
+        QQuickItem *equipment = find("exerciseEquipment");
+        const qreal stepTop = step->mapToScene(QPointF(0, 0)).y();
+        QVERIFY(stepTop > picture->mapToScene(QPointF(0, picture->height())).y());
+        QVERIFY(stepTop > equipment->mapToScene(QPointF(0, equipment->height())).y());
+        QVERIFY(step->width() <= qRound(900 * preferences->sizeScale()));
+        QCOMPARE(qRound(step->mapToScene(QPointF(0, 0)).x()), qRound(picture->mapToScene(QPointF(0, 0)).x()));
+        // The credit comes last.
+        QQuickItem *credit = find("exerciseCredit");
+        QVERIFY(credit->mapToScene(QPointF(0, 0)).y() > stepTop);
     }
 
     // ---- The Routine editor ----
@@ -2626,7 +2750,10 @@ private slots:
         click(find("ownSave"));
         QTRY_COMPARE(lastBodyTo("PUT", "/exercises/900").value("name").toString(), QStringLiteral("Sandbag Walk"));
         QTRY_VERIFY(!findVisible("ownForm"));
-        click(find("deleteOwn"));
+        QVERIFY(!findVisible("deleteOwn"));            // Delete is quiet: it waits in the ⋯ menu
+        click(find("exerciseMore"));
+        QTRY_VERIFY(moreItem("exerciseMore", "deleteOwn"));
+        pick(moreItem("exerciseMore", "deleteOwn"));
         QTRY_VERIFY(findVisible("confirmYes"));
         click(find("confirmYes"));
         QTRY_COMPARE(requestsTo("DELETE", "/exercises/900").size(), 1);
@@ -2661,8 +2788,10 @@ private slots:
         QTRY_COMPARE(catalog->own().size(), 1);
         catalog->open(900);
         nav->navigateTo("exercise-page");
-        QTRY_VERIFY(findVisible("deleteOwn"));
-        click(find("deleteOwn"));
+        QTRY_VERIFY(findVisible("exerciseMore"));
+        click(find("exerciseMore"));
+        QTRY_VERIFY(moreItem("exerciseMore", "deleteOwn"));
+        pick(moreItem("exerciseMore", "deleteOwn"));
         QTRY_VERIFY(findVisible("confirmYes"));
         click(find("confirmYes"));
         QTRY_VERIFY(findVisible("exerciseError"));
@@ -2857,8 +2986,10 @@ private slots:
         QTRY_COMPARE(programs->currentId(), 5);
         catalog->open(900);
         nav->navigateTo("exercise-page");
-        QTRY_VERIFY(findVisible("deleteOwn"));
-        click(find("deleteOwn"));
+        QTRY_VERIFY(findVisible("exerciseMore"));
+        click(find("exerciseMore"));
+        QTRY_VERIFY(moreItem("exerciseMore", "deleteOwn"));
+        pick(moreItem("exerciseMore", "deleteOwn"));
         QTRY_VERIFY(findVisible("confirmYes"));
         const int before = requestsTo("GET", "/programs/5").size();
         click(find("confirmYes"));
