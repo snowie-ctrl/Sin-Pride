@@ -343,6 +343,14 @@ export const showEverything = "Show everything"
 export const pickerNothing = "Nothing that fits your equipment. Show everything?"
 export const routineMissing = "That routine isn't open any more."
 export const backToPrograms = "Back to Programs"
+
+// The facelift's routine editor (layout R1). (`rename`, `more`, `backCrumb` and `routineSummary` came in Task 2.)
+export const addExercisesTitle = "Add exercises"
+export const inThisRoutine = "In this routine"
+export const addANote = "+ Add a note"
+export const equipmentMine = "Mine"
+export const equipmentEverything = "Everything"
+export const routineEmpty = "No exercises yet. Pick some from Add exercises."
 // Shared by the facelift's pages (Today, Programs, the routine editor, Exercise).
 export const rename = "Rename"
 export const more = "More"

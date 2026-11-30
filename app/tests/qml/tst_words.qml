@@ -145,4 +145,12 @@ TestCase {
         compare(Words.backCrumb("Upper/Lower"), "‹ Upper/Lower")
         compare(Words.more, "More")
     }
+
+    function test_routineEditorWords() {
+        compare(Words.addExercisesTitle, "Add exercises")
+        compare(Words.inThisRoutine, "In this routine")
+        compare(Words.addANote, "+ Add a note")
+        compare(Words.equipmentMine, "Mine")
+        compare(Words.equipmentEverything, "Everything")
+    }
 }

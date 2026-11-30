@@ -132,7 +132,7 @@ Rectangle {
         }
     }
 
-    ExercisePicker {
+    ExercisePickerDialog {
         id: picker
         onChosen: exerciseId => root.cards = Log.withCard(root.cards, Log.newCard(exerciseId, root.exerciseOf(exerciseId).measure, root.units))
     }

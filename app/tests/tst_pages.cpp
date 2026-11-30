@@ -369,6 +369,51 @@ class TestPages : public QObject
         QTRY_VERIFY(findVisible("introStarterTitle"));
     }
 
+    // An item's rectangle in the window, for "inside its card" checks.
+    static QRectF sceneRect(QQuickItem *item)
+    {
+        return QRectF(item->mapToScene(QPointF(0, 0)), item->size());
+    }
+
+    // The add panel's tile for an exercise, by its name.
+    QQuickItem *pickerTile(const QString &name) const
+    {
+        for (QQuickItem *tile : visibleItems(QStringLiteral("pickerRow")))
+            if (tile->property("exerciseName").toString() == name)
+                return tile;
+        return nullptr;
+    }
+
+    // The card lowest in the routine's list.
+    QQuickItem *lastItemRow() const
+    {
+        QQuickItem *last = nullptr;
+        for (QQuickItem *row : visibleItems(QStringLiteral("itemRow")))
+            if (!last || row->y() > last->y())
+                last = row;
+        return last;
+    }
+
+    // Upper/Lower with routine 50 holding `count` items, ids 500 on, each Barbell Curl (1) except the last, which is
+    // `lastExerciseId`. Plain strings: moc stumbles on a raw string that opens a brace it does not close.
+    static QByteArray programWithItems(int count, int lastExerciseId = 1)
+    {
+        QByteArray items;
+        for (int i = 0; i < count; ++i) {
+            if (i > 0)
+                items += ",";
+            items += "{\"id\":" + QByteArray::number(500 + i) + ",\"exerciseId\":"
+                     + QByteArray::number(i == count - 1 ? lastExerciseId : 1)
+                     + ",\"sets\":3,\"repsMin\":8,\"repsMax\":12,\"targetWeight\":null,\"targetUnit\":null,"
+                       "\"targetSeconds\":null,\"targetDistance\":null,\"distanceUnit\":null,\"restSeconds\":90,"
+                       "\"note\":null}";
+        }
+        return "{\"status\":\"ok\",\"data\":{\"id\":5,\"title\":\"Upper/Lower\",\"active\":true,"
+               "\"starterKey\":\"upperLower\",\"days\":[0,1,3,4],\"updatedAt\":\"2026-11-15T09:00:00Z\","
+               "\"routines\":[{\"id\":50,\"title\":\"Upper\",\"items\":[" + items
+               + "]},{\"id\":51,\"title\":\"Lower\",\"items\":[]}]}}";
+    }
+
 private slots:
     void initTestCase()
     {
@@ -2220,7 +2265,7 @@ private slots:
 
     // ---- The Routine editor ----
 
-    void startInTheEditor(const QByteArray &answer = QByteArray())
+    void startInTheEditor(const QByteArray &answer = QByteArray(), int rows = 1)
     {
         server->responses[path("/programs")] = twoPrograms();
         server->responses[path("/programs/5")] = answer.isEmpty() ? programJson() : answer;
@@ -2231,9 +2276,8 @@ private slots:
         programs->openRoutine(50);
         nav->navigateTo("routine-page");
         QTRY_VERIFY(findVisible("routinePage"));
-        QTRY_COMPARE(countVisible("itemRow"), 1);
+        QTRY_COMPARE(countVisible("itemRow"), rows);
     }
-
     void replaceText(const char *name, const QString &text)
     {
         click(find(name));
@@ -2295,18 +2339,20 @@ private slots:
     {
         startInTheEditor();
         server->methodResponses["POST " + path("/routine-items")] = programJson();
-        click(find("addExercise"));
+        // The panel is open beside the routine from the start; no button opens it, and Mine is the default.
         QTRY_VERIFY(findVisible("exercisePicker"));
+        QVERIFY(find("pickerMine")->property("chosen").toBool());
         // The profile has barbell and bodyweight: Barbell Curl fits; Kettlebell Halo and Pullups (a pull-up bar) don't.
         QTRY_COMPARE(countVisible("pickerRow"), 1);
         click(find("pickerEverything"));
         QTRY_COMPARE(countVisible("pickerRow"), 3);
-        // The rows are replaced as the list grows; the click waits for the new ones to be laid out.
+        // The tiles are replaced as the list grows; the click waits for the new ones to be laid out.
         settle();
         QTRY_VERIFY(findVisible("pickerRow") && findVisible("pickerRow")->height() > 0);
         click(findVisible("pickerRow"));
         QTRY_COMPARE(lastBodyTo("POST", "/routine-items"), QJsonObject({{"routineId", 50}, {"exerciseId", 1}}));
-        QTRY_VERIFY(!findVisible("exercisePicker"));
+        // The panel stays open for the next one.
+        QVERIFY(findVisible("exercisePicker"));
     }
 
     void aRemovedExerciseIsStillNamedInTheEditor()
@@ -2432,7 +2478,8 @@ private slots:
     {
         startInTheEditor();
         server->methodResponses["PUT " + path("/routine-items/500")] = programJson();
-        click(find("itemUnit-kg"));
+        QCOMPARE(find("itemUnit")->property("text").toString(), QStringLiteral("lb"));
+        click(find("itemUnit"));
         QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
         const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
         QCOMPARE(sent.value("targetUnit").toString(), QStringLiteral("kg"));
@@ -2446,7 +2493,7 @@ private slots:
         QTRY_VERIFY(findVisible("todayPage"));
         nav->navigateTo("routine-page");
         QTRY_VERIFY(findVisible("routineMissing"));
-        QVERIFY(!findVisible("addExercise"));
+        QVERIFY(!findVisible("exercisePicker"));
         click(find("routineMissingBack"));
         QTRY_COMPARE(nav->currentPage(), QStringLiteral("programs-page"));
     }
@@ -2822,7 +2869,6 @@ private slots:
     void thePickerOffersEverythingOnlyWhileItIsOff()
     {
         startInTheEditor();
-        click(find("addExercise"));
         QTRY_VERIFY(findVisible("exercisePicker"));
         click(find("pickerField"));
         type("zzz");
@@ -2830,6 +2876,183 @@ private slots:
         QVERIFY(find("pickerNothing")->property("text").toString().contains(QStringLiteral("Show everything?")));
         click(find("pickerEverything"));
         QTRY_COMPARE(find("pickerNothing")->property("text").toString(), QStringLiteral("No exercise by that name"));
+    }
+
+    void theEditorHasTheRoutineLeftAndTheAddPanelRight()
+    {
+        startInTheEditor();
+        settle();
+        QQuickItem *column = findVisible("routineColumn");
+        QQuickItem *panel = findVisible("exercisePicker");
+        QVERIFY(column && panel);
+        // At 1600 wide the size step is 1.0: the panel is 400 and a card's picture 168 × 112 (3:2).
+        QCOMPARE(panel->width(), qreal(400));
+        QVERIFY(sceneRect(panel).left() >= sceneRect(column).right());
+        QQuickItem *picture = find("itemPicture");
+        QVERIFY(picture);
+        QCOMPARE(picture->width(), qreal(168));
+        QCOMPARE(picture->height(), qreal(112));
+        QCOMPARE(find("routineSummary")->property("text").toString(), QStringLiteral("1 exercise · 3 sets"));
+        QCOMPARE(find("routineBack")->property("text").toString(), QStringLiteral("‹ Upper/Lower"));
+        QCOMPARE(find("routineNameField")->property("font").value<QFont>().pixelSize(),
+                 preferences->property("sTitle").toInt());
+        QCOMPARE(find("pickerTitle")->property("text").toString(), QStringLiteral("Add exercises"));
+        // The routine already holds Barbell Curl, so its tile says so with a check.
+        QTRY_VERIFY(pickerTile("Barbell Curl"));
+        QCOMPARE(findIn(pickerTile("Barbell Curl"), "pickerTileLine")->property("text").toString(),
+                 QStringLiteral("In this routine"));
+        QVERIFY(findIn(pickerTile("Barbell Curl"), "pickerTileMark")->property("added").toBool());
+        // The pencil puts the name into editing.
+        click(find("routineRename"));
+        QTRY_VERIFY(find("routineNameField")->hasActiveFocus());
+        // On a 27" window the size step makes both bigger.
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(panel->width(), qreal(598));                  // 460 × 1.3
+        QTRY_COMPARE(find("itemPicture")->width(), qreal(218));    // 168 × 1.3, rounded
+        QCOMPARE(find("itemPicture")->height(), qreal(145));       // 218 × 2/3, rounded
+    }
+
+    void theNarrowestWindowStillLeavesTheRoutineColumnRoom()
+    {
+        startInTheEditor();
+        window()->resize(1100, 700);
+        settle();
+        QQuickItem *column = findVisible("routineColumn");
+        QQuickItem *panel = findVisible("exercisePicker");
+        QVERIFY(column && panel);
+        QTRY_COMPARE(panel->width(), qreal(400));
+        QVERIFY2(column->width() >= 480, qPrintable(QString::number(column->width())));
+        QVERIFY(sceneRect(panel).left() >= sceneRect(column).right());
+        QVERIFY(sceneRect(panel).right() <= window()->width());
+        // Nothing scrolls sideways, and every field sits inside its card.
+        QQuickItem *list = find("routineList");
+        QVERIFY(list);
+        QVERIFY(list->property("contentWidth").toReal() <= list->width());
+        QQuickItem *row = find("itemRow");
+        QVERIFY(sceneRect(row).right() <= sceneRect(column).right() + 0.5);
+        for (const char *name : {"itemSets", "itemRepsMin", "itemRepsMax", "itemWeight", "itemUnit", "itemRest"}) {
+            QQuickItem *field = find(name);
+            QVERIFY2(field, name);
+            QVERIFY2(sceneRect(row).contains(sceneRect(field)), name);
+        }
+    }
+
+    void aLongNameWrapsToTwoLinesInsideItsCardAndItsTile()
+    {
+        const QString longName = QStringLiteral("Barbell Bench Press - Medium Grip With A Long Pause At The Chest");
+        QByteArray changed = catalogJson();
+        QVERIFY(changed.contains("\"name\":\"Barbell Curl\""));
+        changed.replace("\"name\":\"Barbell Curl\"", "\"name\":\"" + longName.toUtf8() + "\"");
+        server->responses[path("/catalog")] = changed;
+        startInTheEditor();
+        window()->resize(1100, 700);
+        settle();
+        QQuickItem *name = find("itemName");
+        QQuickItem *row = find("itemRow");
+        QVERIFY(name && row);
+        QTRY_VERIFY(name->property("lineCount").toInt() <= 2);
+        QVERIFY(name->property("truncated").toBool());
+        QVERIFY(sceneRect(row).contains(sceneRect(name)));
+        QVERIFY(sceneRect(name).right() <= sceneRect(find("itemDelete")).left());
+        QTRY_VERIFY(pickerTile(longName));
+        QQuickItem *tile = pickerTile(longName);
+        QQuickItem *tileName = findIn(tile, "pickerTileName");
+        QVERIFY(tileName);
+        QVERIFY(tileName->property("lineCount").toInt() <= 2);
+        QVERIFY(sceneRect(tile).contains(sceneRect(tileName)));
+    }
+
+    void anExerciseWithNoPicturesFillsItsSlotWithThePlaceholder()
+    {
+        startInTheEditor(programWithItem(R"({"id":500,"exerciseId":5,"sets":3,"repsMin":8,"repsMax":12,"targetWeight":null,"targetUnit":null,"targetSeconds":null,"targetDistance":null,"distanceUnit":null,"restSeconds":null,"note":null})"));
+        QQuickItem *picture = find("itemPicture");
+        QVERIFY(picture);
+        QCOMPARE(picture->width(), qreal(168));
+        QCOMPARE(picture->height(), qreal(112));
+        QVERIFY(findIn(picture, "picturePlaceholder", true));
+        click(find("pickerEverything"));
+        QTRY_VERIFY(pickerTile("Kettlebell Halo"));
+        QQuickItem *tile = pickerTile("Kettlebell Halo");
+        QQuickItem *frame = findIn(tile, "pickerPicture");
+        QVERIFY(frame);
+        QVERIFY(frame->width() >= tile->width() - 2);
+        QCOMPARE(frame->height(), qreal(qRound(frame->width() * 2 / 3)));
+        QVERIFY(findIn(frame, "picturePlaceholder", true));
+    }
+
+    void clickingATileAddsItToTheEndAndShowsIt()
+    {
+        startInTheEditor(programWithItems(7), 7);
+        server->methodResponses["POST " + path("/routine-items")] = programWithItems(8, 7);
+        click(find("pickerEverything"));
+        QTRY_VERIFY(pickerTile("Pullups"));
+        QVERIFY(!findIn(pickerTile("Pullups"), "pickerTileMark")->property("added").toBool());
+        settle();
+        click(pickerTile("Pullups"));
+        QTRY_COMPARE(lastBodyTo("POST", "/routine-items"), QJsonObject({{"routineId", 50}, {"exerciseId", 7}}));
+        QTRY_COMPARE(countVisible("itemRow"), 8);
+        // The tile now says the exercise is in the routine.
+        QTRY_VERIFY(findIn(pickerTile("Pullups"), "pickerTileMark")->property("added").toBool());
+        QCOMPARE(findIn(pickerTile("Pullups"), "pickerTileLine")->property("text").toString(),
+                 QStringLiteral("In this routine"));
+        // The list scrolled so the new card, the last one, is in view.
+        QQuickItem *list = find("routineList");
+        QVERIFY(list);
+        QTRY_VERIFY(list->property("contentY").toReal() > 0);
+        const QRectF view(list->mapToScene(QPointF(0, 0)), list->size());
+        QTRY_VERIFY(lastItemRow() && view.contains(sceneRect(lastItemRow()).center()));
+    }
+
+    void aMuscleChipNarrowsThePanel()
+    {
+        startInTheEditor();
+        click(find("pickerEverything"));
+        QTRY_COMPARE(countVisible("pickerRow"), 3);
+        click(find("pickerMuscle-biceps"));
+        QTRY_COMPARE(countVisible("pickerRow"), 1);
+        QVERIFY(pickerTile("Barbell Curl"));
+        click(find("pickerMuscle-biceps"));
+        QTRY_COMPARE(countVisible("pickerRow"), 3);
+        click(find("pickerMine"));
+        QTRY_COMPARE(countVisible("pickerRow"), 1);
+    }
+
+    void aNoteStartsAsALinkAndIsSentWithTheRow()
+    {
+        startInTheEditor();
+        server->methodResponses["PUT " + path("/routine-items/500")] = programJson();
+        QVERIFY(findVisible("itemAddNote"));
+        QVERIFY(!findVisible("itemNote"));
+        click(find("itemAddNote"));
+        QTRY_VERIFY(findVisible("itemNote"));
+        type("Slow down");
+        QTest::keyClick(window(), Qt::Key_Return);
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QCOMPARE(sent.value("note").toString(), QStringLiteral("Slow down"));
+        QCOMPARE(sent.value("sets").toInt(), 3);
+        QCOMPARE(sent.value("targetWeight").toDouble(), 135.0);
+    }
+
+    void deletingTheRoutineIsInItsMoreMenuAndAsksFirst()
+    {
+        startInTheEditor();
+        server->methodResponses["DELETE " + path("/routines/50")] = programJson();
+        click(find("routineMore"));
+        QTRY_VERIFY(moreItem("routineMore", "routineDelete"));
+        pick(moreItem("routineMore", "routineDelete"));
+        QTRY_VERIFY(findVisible("confirmDialog"));
+        click(find("confirmNo"));
+        QTRY_VERIFY(!findVisible("confirmDialog"));
+        QVERIFY(requestsTo("DELETE", "/routines/50").isEmpty());
+        QCOMPARE(nav->currentPage(), QStringLiteral("routine-page"));
+        click(find("routineMore"));
+        QTRY_VERIFY(moreItem("routineMore", "routineDelete"));
+        pick(moreItem("routineMore", "routineDelete"));
+        QTRY_VERIFY(findVisible("confirmYes"));
+        click(find("confirmYes"));
+        QTRY_COMPARE(requestsTo("DELETE", "/routines/50").size(), 1);
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("programs-page"));
     }
 
     void skipWaitsForAListThatCouldNotLoadAndMakesNoSpareProgram()

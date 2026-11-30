@@ -84,6 +84,7 @@ qt_add_qml_module(pride_ui
         qml/component/InputField.qml
         qml/component/NumberField.qml
         qml/component/ExercisePicker.qml
+        qml/component/ExercisePickerDialog.qml
         qml/component/Chip.qml
         qml/component/Segmented.qml
         qml/component/Caption.qml
