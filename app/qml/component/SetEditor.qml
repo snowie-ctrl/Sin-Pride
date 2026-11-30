@@ -6,6 +6,7 @@ import "../logic/units.mjs" as Units
 // A set being edited in place on its card (layout L2): the measure's own fields, Warm-up, Remove and Done. What is
 // typed stays here until Done, Enter, or the page's Save commits it, so moving between fields never redraws the card.
 // An empty field is null; one that does not read as a number is NaN, so forms.mjs names it rather than it vanishing.
+// Facelift: sizes through the size step; the rows wrap in a narrow card; Remove is quiet (spec §2).
 Rectangle {
     id: editor
     objectName: "setEditor"
@@ -19,14 +20,15 @@ Rectangle {
 
     readonly property bool lifts: measure === "weight_reps" || measure === "reps"
     readonly property string units: Profile.profile.units || "lb"
+    readonly property int pad: Math.round(12 * Preferences.sizeScale)
     property bool warm: false
     property string weightUnit: "lb"
     property string distanceUnit: "km"
 
-    width: 300
-    implicitHeight: body.implicitHeight + 24
+    width: Math.round(300 * Preferences.sizeScale)
+    implicitHeight: body.implicitHeight + 2 * editor.pad
     height: implicitHeight
-    radius: Preferences.cornerRadius
+    radius: Preferences.sRadius
     color: Preferences.backgroundTertiary
     border.width: 1
     border.color: Preferences.accentColor
@@ -68,22 +70,30 @@ Rectangle {
 
     Column {
         id: body
-        x: 12
-        y: 12
-        width: editor.width - 24
-        spacing: 10
+        x: editor.pad
+        y: editor.pad
+        width: editor.width - 2 * editor.pad
+        spacing: Math.round(10 * Preferences.sizeScale)
 
-        Row {
+        Flow {
             visible: editor.lifts
-            spacing: Preferences.spacingSmall
+            width: body.width
+            spacing: Preferences.sGapS
             Column {
-                spacing: 4
-                Caption { text: Words.weightLabel }
-                NumberField { id: weightField; objectName: "editWeight"; onAccepted: editor.commit() }
+                spacing: Math.round(4 * Preferences.sizeScale)
+                Caption { text: Words.weightLabel; font.pixelSize: Preferences.sLabel }
+                NumberField {
+                    id: weightField
+                    objectName: "editWeight"
+                    width: Math.round(72 * Preferences.sizeScale)
+                    height: Preferences.sControl
+                    font.pixelSize: Preferences.sBody
+                    onAccepted: editor.commit()
+                }
             }
             Column {
-                spacing: 4
-                Caption { text: " " }
+                spacing: Math.round(4 * Preferences.sizeScale)
+                Caption { text: " "; font.pixelSize: Preferences.sLabel }
                 Segmented {
                     prefix: "editWeightUnit"
                     options: [{ value: "lb", label: Words.unitLabel("lb") }, { value: "kg", label: Words.unitLabel("kg") }]
@@ -92,22 +102,37 @@ Rectangle {
                 }
             }
             Column {
-                spacing: 4
-                Caption { text: Words.repsLabel }
-                NumberField { id: repsField; objectName: "editReps"; onAccepted: editor.commit() }
+                spacing: Math.round(4 * Preferences.sizeScale)
+                Caption { text: Words.repsLabel; font.pixelSize: Preferences.sLabel }
+                NumberField {
+                    id: repsField
+                    objectName: "editReps"
+                    width: Math.round(72 * Preferences.sizeScale)
+                    height: Preferences.sControl
+                    font.pixelSize: Preferences.sBody
+                    onAccepted: editor.commit()
+                }
             }
         }
-        Row {
+        Flow {
             visible: editor.measure === "distance_time"
-            spacing: Preferences.spacingSmall
+            width: body.width
+            spacing: Preferences.sGapS
             Column {
-                spacing: 4
-                Caption { text: Words.distanceLabel }
-                NumberField { id: distanceField; objectName: "editDistance"; onAccepted: editor.commit() }
+                spacing: Math.round(4 * Preferences.sizeScale)
+                Caption { text: Words.distanceLabel; font.pixelSize: Preferences.sLabel }
+                NumberField {
+                    id: distanceField
+                    objectName: "editDistance"
+                    width: Math.round(72 * Preferences.sizeScale)
+                    height: Preferences.sControl
+                    font.pixelSize: Preferences.sBody
+                    onAccepted: editor.commit()
+                }
             }
             Column {
-                spacing: 4
-                Caption { text: " " }
+                spacing: Math.round(4 * Preferences.sizeScale)
+                Caption { text: " "; font.pixelSize: Preferences.sLabel }
                 Segmented {
                     prefix: "editDistanceUnit"
                     options: ["km", "mi", "m"].map(u => ({ value: u, label: Words.unitLabel(u) }))
@@ -118,16 +143,25 @@ Rectangle {
         }
         Column {
             visible: editor.measure === "time" || editor.measure === "distance_time"
-            spacing: 4
-            Caption { text: Words.timeLabel }
-            InputField { id: secondsField; objectName: "editSeconds"; width: 96; placeholderText: "1:30"; onAccepted: editor.commit() }
+            spacing: Math.round(4 * Preferences.sizeScale)
+            Caption { text: Words.timeLabel; font.pixelSize: Preferences.sLabel }
+            InputField {
+                id: secondsField
+                objectName: "editSeconds"
+                width: Math.round(96 * Preferences.sizeScale)
+                height: Preferences.sControl
+                font.pixelSize: Preferences.sBody
+                placeholderText: "1:30"
+                onAccepted: editor.commit()
+            }
         }
-        Row {
-            spacing: Preferences.spacingSmall
+        Flow {
+            width: body.width
+            spacing: Preferences.sGapS
             Chip { objectName: "editWarmup"; text: Words.warmup; chosen: editor.warm; onToggled: editor.warm = !editor.warm }
-            ActionButton { objectName: "editRemove"; danger: true; compact: true; text: Words.remove; onClicked: editor.removed() }
+            ActionButton { objectName: "editRemove"; compact: true; text: Words.remove; onClicked: editor.removed() }
             ActionButton { objectName: "editDone"; compact: true; text: Words.doneWord; onClicked: editor.commit() }
         }
-        Problem { objectName: "editProblem"; text: editor.problem }
+        Problem { objectName: "editProblem"; text: editor.problem; font.pixelSize: Preferences.sLabel }
     }
 }

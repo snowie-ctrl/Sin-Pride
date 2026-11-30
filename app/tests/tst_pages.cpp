@@ -1003,7 +1003,7 @@ private slots:
         QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Next up: Lower"));
         QCOMPARE(find("logDate")->property("text").toString(), QStringLiteral("Today · Tue 17 Nov"));
         QCOMPARE(find("logSummary")->property("text").toString(), QStringLiteral("3 sets · 1 exercise"));
-        QVERIFY(!findVisible("logDelete"));
+        QVERIFY(!findVisible("logMore"));   // Delete lives in the ⋯ menu, which shows only for a past workout
     }
 
     void aChipEditsInPlaceAndSaveSendsTheWorkout()
@@ -1052,7 +1052,7 @@ private slots:
         QTRY_VERIFY(findVisible("resultCard"));
         QCOMPARE(find("resultTitle")->property("text").toString(), QStringLiteral("Logged"));
         QVERIFY(!findVisible("resultCrown"));
-        QVERIFY(!findVisible("resultCrownIcon"));
+        QVERIFY(findVisible("resultCrownIcon"));
     }
 
     void plusAddsASetAndAWarmUpIsSent()
@@ -1176,7 +1176,7 @@ private slots:
         QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Lower"));
         QVERIFY(!find("logRoutine")->property("enabled").toBool());
         QCOMPARE(find("logNote")->property("text").toString(), QStringLiteral("felt strong"));
-        QVERIFY(findVisible("logDelete"));
+        QVERIFY(findVisible("logMore"));
         click(find("logSave"));
         QTRY_COMPARE(requestsTo("PUT", "/workouts/70").size(), 1);
         QVERIFY(requestsTo("POST", "/workouts").isEmpty());
@@ -1197,7 +1197,10 @@ private slots:
     {
         // Review focus 4.
         startEditing();
-        click(find("logDelete"));
+        QTRY_VERIFY(find("logMore")->property("enabled").toBool());
+        click(find("logMore"));
+        QTRY_VERIFY(moreItem("logMore", "logDelete"));
+        pick(moreItem("logMore", "logDelete"));
         QTRY_VERIFY(findVisible("confirmDialog"));
         QVERIFY(requestsTo("DELETE", "/workouts/70").isEmpty());
         const int today = requestsTo("/today").size();
@@ -1219,6 +1222,150 @@ private slots:
         QTRY_COMPARE(find("logProblem")->property("text").toString(),
                      QStringLiteral("That's gone: it was changed or removed somewhere else."));
         QVERIFY(!find("logSave")->property("enabled").toBool());
+    }
+
+    // ---- Log a workout: the facelift (spec §3) ----
+
+    void logCardsHaveBigPicturesAndGrowWithTheSizeStep()
+    {
+        startLogging();
+        QQuickItem *card = findVisible("logCard");
+        QQuickItem *picture = findIn(card, "logCardPicture");
+        QVERIFY(picture);
+        QCOMPARE(qRound(picture->width()), 132);
+        QCOMPARE(qRound(picture->height()), 88);
+        QCOMPARE(find("logGrid")->property("columns").toInt(), 2);
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(qRound(picture->width()), 172);          // 132 * 1.3
+        QTRY_COMPARE(find("logGrid")->property("columns").toInt(), 3);
+    }
+
+    void aLongNameWrapsInsideItsLogCardAtTheNarrowestWindow()
+    {
+        // Review focus 2 and 3: at 1100px wide the name wraps to two lines at most, inside its card, clear of ×,
+        // and nothing scrolls sideways.
+        QByteArray changed = catalogJson();
+        changed.replace("\"name\":\"Barbell Curl\"", "\"name\":\"Dumbbell Seated One-Leg Calf Raise\"");
+        server->responses[path("/catalog")] = changed;
+        startLogging();
+        window()->resize(1100, 700);
+        settle();
+        QQuickItem *card = findVisible("logCard");
+        QQuickItem *name = findIn(card, "logCardName");
+        QQuickItem *remove = findIn(card, "logCardRemove");
+        QVERIFY(name && remove);
+        QTRY_COMPARE(name->property("text").toString(), QStringLiteral("Dumbbell Seated One-Leg Calf Raise"));
+        QVERIFY(name->property("lineCount").toInt() <= 2);
+        const QRectF inCard = name->mapRectToItem(card, QRectF(0, 0, name->width(), name->height()));
+        QVERIFY(inCard.left() >= 0 && inCard.right() <= card->width());
+        QVERIFY(inCard.top() >= 0 && inCard.bottom() <= card->height());
+        QVERIFY(name->mapToScene(QPointF(name->width(), 0)).x() <= remove->mapToScene(QPointF(0, 0)).x());
+        QQuickItem *scroll = find("logScroll");
+        QVERIFY(scroll->property("contentWidth").toReal() <= scroll->width());
+        QVERIFY(card->mapToScene(QPointF(card->width(), 0)).x() <= window()->width());
+    }
+
+    void aNoPictureExerciseFillsItsLogCardSlot()
+    {
+        // Review focus 4: Kettlebell Halo (5) has no pictures; the placeholder frame keeps the slot's full size.
+        startEditing(pastJson(R"("routineId":51,"title":"Lower")", 5));
+        QQuickItem *picture = findIn(findVisible("logCard"), "logCardPicture");
+        QVERIFY(picture);
+        QCOMPARE(qRound(picture->width()), 132);
+        QCOMPARE(qRound(picture->height()), 88);
+        QQuickItem *placeholder = findIn(picture, "picturePlaceholder");
+        QVERIFY(placeholder && placeholder->isVisible());
+        QVERIFY(!findIn(picture, "picture")->isVisible());
+    }
+
+    void theDateAndTheRoutineSitSideBySideWithTheHintUnder()
+    {
+        startLogging();
+        settle();
+        QQuickItem *date = findVisible("logDateControl");
+        QQuickItem *routine = findVisible("logRoutine");
+        QQuickItem *hint = findVisible("logHint");
+        QVERIFY(date && routine && hint);
+        const QPointF d = date->mapToScene(QPointF(0, 0));
+        const QPointF r = routine->mapToScene(QPointF(0, 0));
+        QCOMPARE(qRound(r.y()), qRound(d.y()));
+        QVERIFY(r.x() >= d.x() + date->width());
+        QVERIFY(hint->mapToScene(QPointF(0, 0)).y() >= d.y() + date->height());
+        QCOMPARE(routine->property("label").toString(), QStringLiteral("Routine"));
+        QCOMPARE(hint->property("text").toString(),
+                 QStringLiteral("Filled from your targets and last time. Change what differed."));
+    }
+
+    void aFreeWorkoutsEmptyAreaOpensThePicker()
+    {
+        startOnToday();
+        workouts->startNew(0);
+        nav->navigateTo("log-page");
+        QTRY_VERIFY(findVisible("logEmpty"));
+        QQuickItem *empty = find("logEmpty");
+        QCOMPARE(empty->property("text").toString(), QStringLiteral("A free workout. Add the exercises you did."));
+        QVERIFY(empty->height() >= 200);
+        QVERIFY(!findVisible("logAddExerciseCard"));
+        click(empty);
+        QTRY_VERIFY(findVisible("exercisePicker"));
+    }
+
+    void theDashedAddCardFollowsTheLastCardAndAdds()
+    {
+        startLogging();
+        settle();
+        QQuickItem *card = findVisible("logCard");
+        QQuickItem *add = findVisible("logAddExerciseCard");
+        QVERIFY(add);
+        QVERIFY(add->mapToScene(QPointF(0, 0)).y() >= card->mapToScene(QPointF(0, card->height())).y());
+        click(add);
+        QTRY_VERIFY(findVisible("exercisePicker"));
+        QTRY_VERIFY(findVisible("pickerRow") && findVisible("pickerRow")->height() > 0);
+        click(findVisible("pickerRow"));
+        QTRY_COMPARE(countVisible("logCard"), 2);
+    }
+
+    void aChangedChipFlashesAndChipsAreBigger()
+    {
+        startLogging();
+        QCOMPARE(find("setChipText")->property("font").value<QFont>().pixelSize(), 15);
+        QCOMPARE(find("setChip")->property("flashes").toInt(), 0);
+        click(find("setChip"));
+        QTRY_VERIFY(findVisible("setEditor"));
+        replaceText("editReps", "10");
+        QTRY_VERIFY(!findVisible("setEditor"));
+        QCOMPARE(find("setChip")->property("flashes").toInt(), 1);
+        // Done with nothing changed: the chip that comes back does not flash.
+        click(find("setChip"));
+        QTRY_VERIFY(findVisible("setEditor"));
+        click(find("editDone"));
+        QTRY_VERIFY(!findVisible("setEditor"));
+        QCOMPARE(find("setChip")->property("flashes").toInt(), 0);
+    }
+
+    void theResultCardIsBigWithPicturesAndNextUpsStrip()
+    {
+        startLogging();
+        QByteArray saved = savedJson(
+            R"([{"exerciseId":1,"kind":"heaviest","workoutId":70,"performedOn":"2026-11-17","weight":140,"weightUnit":"lb",
+                "reps":8,"seconds":null,"distance":null,"distanceUnit":null,"estimate":null,"estimateUnit":null}])");
+        // Next up is Lower, the routine Today's refreshed answer holds, so its pictures are known.
+        saved.replace(R"("nextUp":{"routineId":50,"title":"Upper"})", R"("nextUp":{"routineId":51,"title":"Lower"})");
+        server->methodResponses["POST " + path("/workouts")] = saved;
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultCard"));
+        QCOMPARE(qRound(find("resultCard")->width()), 620 - 2 * 32);
+        QCOMPARE(find("resultTitle")->property("font").value<QFont>().pixelSize(), 40);
+        QTRY_COMPARE(find("resultCrownIcon")->opacity(), 1.0);
+        QQuickItem *line = findVisible("resultCrown");
+        QVERIFY(line);
+        QCOMPARE(line->property("text").toString(), QStringLiteral("New crown: Barbell Curl 140 lb × 8"));
+        QCOMPARE(line->property("picture").toString(), pictureOne);
+        QVERIFY(findIn(line, "resultLinePicture"));
+        QCOMPARE(find("resultNextUp")->property("text").toString(), QStringLiteral("Lower"));
+        QTRY_COMPARE(countVisible("resultNextUpPicture"), 1);
+        click(find("resultDone"));
+        QTRY_COMPARE(nav->currentPage(), QStringLiteral("today-page"));
     }
 
     // ---- Progress ----
