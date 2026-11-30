@@ -132,4 +132,11 @@ TestCase {
         verify(Words.failure("closed").length > 0)
         compare(Words.earnedIt("Barbell Row", "140 lb"), "Earned it: Barbell Row goes to 140 lb.")
     }
+
+    function test_theFaceliftsSharedWords() {
+        compare(Words.routineSummary(6, 18), "6 exercises · 18 sets")
+        compare(Words.routineSummary(1, 1), "1 exercise · 1 set")
+        compare(Words.backCrumb("Upper/Lower"), "‹ Upper/Lower")
+        compare(Words.more, "More")
+    }
 }

@@ -342,6 +342,14 @@ export const showEverything = "Show everything"
 export const pickerNothing = "Nothing that fits your equipment. Show everything?"
 export const routineMissing = "That routine isn't open any more."
 export const backToPrograms = "Back to Programs"
+// Shared by the facelift's pages (Today, Programs, the routine editor, Exercise).
+export const rename = "Rename"
+export const more = "More"
+export function backCrumb(title) { return `‹ ${title}` }
+// "6 exercises · 18 sets": exercises first, unlike logSummary.
+export function routineSummary(exercises, sets) {
+    return `${exerciseCount(exercises)} · ${sets === 1 ? "1 set" : sets + " sets"}`
+}
 
 // ---- Own exercises and Add to a routine ----
 export const addOwnExercise = "Add my own exercise"

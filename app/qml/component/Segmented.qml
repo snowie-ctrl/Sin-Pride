@@ -9,7 +9,7 @@ Row {
     property string prefix: ""
     signal picked(var value)
 
-    spacing: Preferences.spacingSmall
+    spacing: Preferences.sGapS
 
     Repeater {
         model: root.options

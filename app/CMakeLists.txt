@@ -75,6 +75,12 @@ qt_add_qml_module(pride_ui
         qml/pages/ProgressPage.qml
         qml/component/QuickSearch.qml
         qml/component/TintedIcon.qml
+        qml/component/IconButton.qml
+        qml/component/MoreMenu.qml
+        qml/component/Pill.qml
+        qml/component/Eyebrow.qml
+        qml/component/EmptyState.qml
+        qml/component/PageColumn.qml
         qml/component/ActionButton.qml
         qml/component/InputField.qml
         qml/component/NumberField.qml

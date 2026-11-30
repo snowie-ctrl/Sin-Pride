@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -2460,6 +2461,54 @@ private slots:
                 QVERIFY2(up->objectName() != QLatin1String("ownForm"), name);
             QVERIFY(button->mapToScene(QPointF(0, button->height())).y() <= window()->height());
         }
+    }
+
+    // Makes a QML object from source with the app's own engine, so it has Preferences and the Pride module.
+    QObject *make(const QByteArray &source)
+    {
+        QQmlComponent component(engine.get());
+        component.setData("import QtQuick\nimport Pride\n" + source, QUrl());
+        QObject *object = component.create();
+        if (!object)
+            qWarning() << component.errors();
+        return object;
+    }
+
+    void theSharedPiecesWork()
+    {
+        startSignedIn();
+        std::unique_ptr<QObject> more(make(R"(MoreMenu { items: [{name: "deleteIt", text: "Delete", danger: true}] })"));
+        QVERIFY(more);
+        QSignalSpy picked(more.get(), SIGNAL(picked(QString)));
+        QMetaObject::invokeMethod(more.get(), "open");
+        // The Menu's delegates are not QObject children of anything findChild reaches, so ask the Menu itself.
+        QObject *menu = more->property("popupMenu").value<QObject *>();
+        QVERIFY(menu);
+        QObject *item = nullptr;
+        for (int i = 0; i < menu->property("count").toInt() && !item; ++i) {
+            QQuickItem *candidate = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, candidate), Q_ARG(int, i));
+            if (candidate && candidate->objectName() == QLatin1String("deleteIt"))
+                item = candidate;
+        }
+        QVERIFY(item);
+        QMetaObject::invokeMethod(item, "triggered");
+        QCOMPARE(picked.count(), 1);
+        QCOMPARE(picked.at(0).at(0).toString(), QStringLiteral("deleteIt"));
+
+        std::unique_ptr<QObject> empty(make(R"(EmptyState { text: "Nothing yet."; actionText: "Log a workout" })"));
+        QVERIFY(empty);
+        QSignalSpy acted(empty.get(), SIGNAL(acted()));
+        QObject *action = empty->findChild<QObject *>("emptyStateAction");
+        QVERIFY(action && action->property("visible").toBool());
+        QMetaObject::invokeMethod(action, "clicked");
+        QCOMPARE(acted.count(), 1);
+
+        std::unique_ptr<QObject> column(make(R"(PageColumn { width: 4000; height: 800 })"));
+        QVERIFY(column);
+        QCOMPARE(column->property("columnWidth").toReal(), qreal(1760));   // capped at sMaxContent
+        column->setProperty("width", 1000);
+        QCOMPARE(column->property("columnWidth").toReal(), qreal(1000 - 2 * 24 * 2));
     }
 };
 

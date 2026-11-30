@@ -11,8 +11,8 @@ Rectangle {
     property bool chosen: false
     signal toggled()
 
-    implicitWidth: label.implicitWidth + Preferences.spacingLarge
-    implicitHeight: 30
+    implicitWidth: label.implicitWidth + Preferences.sGapL
+    implicitHeight: Math.round(30 * Preferences.sizeScale)
     radius: height / 2
     color: chip.chosen ? Preferences.accentSubtle : (mouse.containsMouse ? Preferences.backgroundTertiary : "transparent")
     border.color: chip.chosen ? Preferences.accentColor : Preferences.borderColor
@@ -25,7 +25,7 @@ Rectangle {
                               : chip.text
         color: chip.chosen ? Preferences.textPrimary : Preferences.textSecondary
         font.family: Preferences.appFont
-        font.pixelSize: Preferences.fontSizeLabel
+        font.pixelSize: Preferences.sLabel
     }
 
     MouseArea {

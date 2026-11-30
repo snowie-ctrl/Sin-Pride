@@ -8,33 +8,33 @@ Rectangle {
     property string record: ""
     property string when: ""
 
-    implicitWidth: row.implicitWidth + 32
-    implicitHeight: row.implicitHeight + 24
-    radius: Preferences.cornerRadius
+    implicitWidth: row.implicitWidth + Preferences.sGapM * 2
+    implicitHeight: row.implicitHeight + Preferences.sGapL
+    radius: Preferences.sRadius
     color: Preferences.backgroundSecondary
     border.width: 1
     border.color: Preferences.borderColor
 
     Row {
         id: row
-        x: 16
+        x: Preferences.sGapM
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 12
-        TintedIcon { anchors.verticalCenter: parent.verticalCenter; source: "qrc:/images/crown.svg"; size: 22; color: Preferences.goldColor }
+        spacing: Math.round(12 * Preferences.sizeScale)
+        TintedIcon { anchors.verticalCenter: parent.verticalCenter; source: "qrc:/images/crown.svg"; size: Math.round(22 * Preferences.sizeScale); color: Preferences.goldColor }
         Column {
-            spacing: 2
+            spacing: Math.round(2 * Preferences.sizeScale)
             Text {
                 text: card.name + "  " + card.record
                 color: Preferences.textPrimary
                 font.family: Preferences.appFont
-                font.pixelSize: Preferences.fontSizeBody
+                font.pixelSize: Preferences.sBody
                 font.weight: Font.DemiBold
             }
             Text {
                 text: card.when
                 color: Preferences.textMuted
                 font.family: Preferences.appFont
-                font.pixelSize: Preferences.fontSizeCaption
+                font.pixelSize: Preferences.sCaption
             }
         }
     }
