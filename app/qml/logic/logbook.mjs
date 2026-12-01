@@ -206,7 +206,7 @@ export function lastShort(last, measure) {
 // A ramp step-up's new weights: each set's weight plus the shift, in the ramp's unit; [] when there is no weighted
 // ramp or no shift. Taking the step-up adds the same shift on the server (routine-planning spec section 1).
 export function shiftedWeights(item, s) {
-    if (!item || !s || !given(s.shift) || !Array.isArray(item.ramp) || !item.ramp.length
+    if (!item || !s || !given(s.shift) || !item.ramp || !item.ramp.length
             || !item.ramp.every(set => given(set.targetWeight)))
         return []
     return item.ramp.map(set => Math.round((Number(set.targetWeight) + Number(s.shift)) * 100) / 100)

@@ -19,6 +19,9 @@ Rectangle {
     readonly property bool hasToday: today !== undefined && today.week !== undefined
     readonly property var program: hasToday ? today.program : null
     readonly property var nextUp: hasToday ? today.nextUp : null
+    // Routine planning spec §2: on set days a date with no routine is a rest day; the throne gives way to the rest card.
+    readonly property bool restDay: hasToday && today.restDay === true
+    readonly property string schedule: hasToday && today.schedule ? today.schedule : "rotation"
     // Set while this page's own "empty program" is being made, so only that save moves the person on.
     property bool makingEmpty: false
     // A line above the heading: "Earned it" after a step-up is taken, a refusal, or a change made elsewhere.
@@ -50,17 +53,28 @@ Rectangle {
     readonly property var allItems: root.nextUp ? (root.nextUp.items || []) : []
     readonly property int setTotal: root.allItems.reduce((n, item) => n + (item.sets || 0), 0)
 
-    function decide(suggestion, exercise, take) {
+    function decide(suggestion, exercise, take, item) {
         if (root.pending)
             return
         root.pending = true
         root.notice = ""
         root.noticeEarned = false
-        root.deciding = { id: suggestion.id, name: exercise.name || Words.unknownExercise, proposal: Log.proposal(suggestion) }
+        root.deciding = { id: suggestion.id, name: exercise.name || Words.unknownExercise, proposal: Log.proposal(suggestion, item) }
         if (take)
             Progress.accept(suggestion.id)
         else
             Progress.dismiss(suggestion.id)
+    }
+
+    // The weekday (0 = Monday) of a YYYY-MM-DD date.
+    function weekdayOf(iso) {
+        const [y, m, d] = String(iso).split("-").map(Number)
+        return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+    }
+
+    // A target line: a ramp's "135 → 155 → 175 lb · 10–12 / 8–10 / 6–8", or the plain one.
+    function targetText(item, measure) {
+        return item.ramp ? Words.rampTarget(item) : Units.target(item, measure)
     }
 
     // A workout with no routine behind it, or the next up one when there is one (spec §6: any routine, or a free workout).
@@ -255,7 +269,7 @@ Rectangle {
 
             Panel {
                 objectName: "noRoutinesCard"
-                visible: root.hasToday && root.program !== null && root.nextUp === null
+                visible: root.hasToday && root.program !== null && root.nextUp === null && !root.restDay
                 Text {
                     width: parent.width
                     text: root.program ? Words.noRoutinesYet(root.program.title) : ""
@@ -283,11 +297,53 @@ Rectangle {
                 }
             }
 
+            // ---- A rest day (routine planning spec §2): the throne gives way to this card ----
+            Panel {
+                objectName: "restDayCard"
+                visible: root.hasToday && root.restDay
+                Eyebrow { objectName: "restDayEyebrow"; text: Words.restDayEyebrow }
+                Text {
+                    objectName: "restDayLine"
+                    width: parent.width
+                    text: Words.restDayLine
+                    wrapMode: Text.WordWrap
+                    color: Preferences.textPrimary
+                    font.family: Preferences.headingFont
+                    font.pixelSize: Preferences.sCardTitle
+                }
+                Text {
+                    objectName: "restDayNext"
+                    visible: root.nextUp !== null && !!root.today.plannedDay
+                    width: parent.width
+                    text: visible ? Words.dayRoutine(root.weekdayOf(root.today.plannedDay), root.nextUp.title) : ""
+                    wrapMode: Text.WordWrap
+                    color: Preferences.textSecondary
+                    font.family: Preferences.appFont
+                    font.pixelSize: Preferences.sHeading
+                }
+                // The next day's first five pictures.
+                Row {
+                    visible: root.nextUp !== null
+                    spacing: Preferences.sGapS
+                    Repeater {
+                        model: root.nextUp && ExerciseStore.settled ? (root.nextUp.items || []).slice(0, 5) : []
+                        PictureFrame {
+                            required property var modelData
+                            objectName: "restDayPicture"
+                            readonly property var exercise: root.exerciseOf(modelData)
+                            width: Math.round(120 * Preferences.sizeScale)
+                            height: Math.round(80 * Preferences.sizeScale)
+                            name: exercise.pictures && exercise.pictures.length > 0 ? exercise.pictures[0] : ""
+                        }
+                    }
+                }
+            }
+
             // ---- Next up: the heading, then one wide card per exercise ----
             Column {
                 id: nextUpBlock
                 objectName: "nextUpCard"
-                visible: root.hasToday && root.nextUp !== null
+                visible: root.hasToday && root.nextUp !== null && !root.restDay
                 width: parent.width
                 spacing: Preferences.sGapL
 
@@ -380,7 +436,7 @@ Rectangle {
                                     objectName: "todayItemTarget"
                                     width: parent.width
                                     elide: Text.ElideRight
-                                    text: Units.target(row.modelData, row.measure)
+                                    text: root.targetText(row.modelData, row.measure)
                                     color: Preferences.textPrimary
                                     font.family: Preferences.appFont
                                     font.pixelSize: Preferences.sTarget
@@ -422,8 +478,7 @@ Rectangle {
                                     GoldChip {
                                         objectName: "todayItemSuggestion"
                                         visible: row.stepUp
-                                        text: row.stepUp ? Words.suggestionChip(Log.lastShort(row.modelData.last, row.measure),
-                                                                                Log.proposal(row.suggestion)) : ""
+                                        text: row.stepUp ? Log.chipText(row.modelData, row.suggestion, row.measure) : ""
                                     }
                                     ActionButton {
                                         objectName: "todayTakeIt"
@@ -432,7 +487,7 @@ Rectangle {
                                         enabled: !root.pending
                                         gold: true
                                         text: Words.takeIt
-                                        onClicked: root.decide(row.suggestion, row.exercise, true)
+                                        onClicked: root.decide(row.suggestion, row.exercise, true, row.modelData)
                                     }
                                     ActionButton {
                                         objectName: "todayNotYet"
@@ -440,7 +495,7 @@ Rectangle {
                                         compact: true
                                         enabled: !root.pending
                                         text: Words.notYet
-                                        onClicked: root.decide(row.suggestion, row.exercise, false)
+                                        onClicked: root.decide(row.suggestion, row.exercise, false, row.modelData)
                                     }
                                     Text {
                                         objectName: "todayStall"
@@ -459,7 +514,7 @@ Rectangle {
                                         compact: true
                                         enabled: !root.pending
                                         text: Words.noted
-                                        onClicked: root.decide(row.suggestion, row.exercise, false)
+                                        onClicked: root.decide(row.suggestion, row.exercise, false, row.modelData)
                                     }
                                 }
                             }
@@ -489,17 +544,16 @@ Rectangle {
             width: side.width
             spacing: Preferences.sGapL
 
+            // On a rest day Log a workout is a quiet button (routine planning spec §2); it still opens the next
+            // day's routine, so training anyway is one click.
             ActionButton {
                 objectName: "logThisWorkout"
-                visible: root.hasToday && root.nextUp !== null
+                visible: root.hasToday && (root.nextUp !== null || root.restDay)
                 width: parent.width
                 implicitHeight: Math.round(52 * Preferences.sizeScale)
-                primary: true
-                text: Words.logThisWorkout
-                onClicked: {
-                    Workouts.startNew(root.nextUp.routineId)
-                    Nav.navigateTo("log-page")
-                }
+                primary: !root.restDay
+                text: root.restDay ? Words.logAWorkout : Words.logThisWorkout
+                onClicked: root.logFree()   // the next day's routine, or a free workout when none is assigned
             }
 
             Panel {
@@ -510,6 +564,7 @@ Rectangle {
                     width: parent.width
                     days: root.hasToday ? root.today.week : []
                     todayIso: Programs.todayDate
+                    schedule: root.schedule
                 }
             }
 
