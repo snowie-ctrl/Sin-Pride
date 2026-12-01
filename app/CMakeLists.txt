@@ -95,6 +95,7 @@ qt_add_qml_module(pride_ui
         qml/component/FilterPanel.qml
         qml/component/WeekStrip.qml
         qml/component/DayChips.qml
+        qml/component/DaySlots.qml
         qml/component/DashedCard.qml
         qml/component/ConfirmDialog.qml
         qml/component/OwnExerciseForm.qml

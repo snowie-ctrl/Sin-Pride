@@ -92,7 +92,7 @@ static QByteArray startersJson(bool withItems = true)
 static QByteArray programJson(int id = 5)
 {
     return QByteArray(R"({"status":"ok","data":{"id":)") + QByteArray::number(id) + R"(,"title":"Upper/Lower","active":true,
- "starterKey":"upperLower","days":[0,1,3,4],"updatedAt":"2026-11-15T09:00:00Z","routines":[
+ "starterKey":"upperLower","schedule":"rotation","days":[{"weekday":0,"routineId":null},{"weekday":1,"routineId":null},{"weekday":3,"routineId":null},{"weekday":4,"routineId":null}],"updatedAt":"2026-11-15T09:00:00Z","routines":[
  {"id":50,"title":"Upper","items":[{"id":500,"exerciseId":1,"sets":3,"repsMin":8,"repsMax":12,"targetWeight":135,
   "targetUnit":"lb","targetSeconds":null,"targetDistance":null,"distanceUnit":null,"restSeconds":90,"note":null}]},
  {"id":51,"title":"Lower","items":[]}]}})";
@@ -893,8 +893,8 @@ private slots:
     static QByteArray twoPrograms()
     {
         return R"({"status":"ok","data":[
- {"id":5,"title":"Upper/Lower","active":true,"starterKey":"upperLower","days":[0,1,3,4],"routineCount":2,"updatedAt":"2026-11-15T09:00:00Z"},
- {"id":6,"title":"Mine","active":false,"starterKey":null,"days":[],"routineCount":0,"updatedAt":"2026-11-14T09:00:00Z"}]})";
+ {"id":5,"title":"Upper/Lower","active":true,"starterKey":"upperLower","schedule":"rotation","days":[{"weekday":0,"routineId":null},{"weekday":1,"routineId":null},{"weekday":3,"routineId":null},{"weekday":4,"routineId":null}],"routineCount":2,"updatedAt":"2026-11-15T09:00:00Z"},
+ {"id":6,"title":"Mine","active":false,"starterKey":null,"schedule":"rotation","days":[],"routineCount":0,"updatedAt":"2026-11-14T09:00:00Z"}]})";
     }
 
     void startOnPrograms(const QByteArray &program = QByteArray())
@@ -906,6 +906,15 @@ private slots:
         nav->navigateTo("programs-page");
         QTRY_VERIFY(findVisible("programsPage"));
         QTRY_COMPARE(countVisible("routineRow"), 2);
+    }
+
+    // Upper/Lower on set days: Upper on Monday and Thursday, Lower on Tuesday and Friday.
+    static QByteArray daysProgramJson()
+    {
+        QByteArray program = programJson();
+        program.replace(R"("schedule":"rotation","days":[{"weekday":0,"routineId":null},{"weekday":1,"routineId":null},{"weekday":3,"routineId":null},{"weekday":4,"routineId":null}])",
+                        R"("schedule":"days","days":[{"weekday":0,"routineId":50},{"weekday":1,"routineId":51},{"weekday":3,"routineId":50},{"weekday":4,"routineId":51}])");
+        return program;
     }
 
     // ---- Log a workout ----
@@ -1693,6 +1702,116 @@ private slots:
         server->methodResponses["PUT " + path("/programs/5/days")] = programJson();
         click(find("day-2"));
         QTRY_COMPARE(lastBodyTo("PUT", "/programs/5/days").value("days").toArray(), QJsonArray({0, 1, 2, 3, 4}));
+    }
+
+    void theListStillNamesTheDays()
+    {
+        startOnPrograms();
+        const QList<QQuickItem *> rows = visibleItems("programRow");
+        QCOMPARE(rows.size(), 2);
+        QVERIFY(findIn(rows[0], "programRowSubtitle", true));
+        QCOMPARE(findIn(rows[0], "programRowSubtitle", true)->property("text").toString(),
+                 QStringLiteral("2 routines · Mon, Tue, Thu, Fri"));
+    }
+
+    void inRotationIsChosenAndTheChipsShowThePlannedDays()
+    {
+        startOnPrograms();
+        QVERIFY(find("schedule-rotation")->property("chosen").toBool());
+        QVERIFY(find("day-0")->property("chosen").toBool());
+        QVERIFY(!find("day-2")->property("chosen").toBool());
+        QVERIFY(!findVisible("daySlot-0"));
+        QCOMPARE(find("routinesHeading")->property("text").toString(), QStringLiteral("Routines, in rotation"));
+    }
+
+    void onSetDaysSwitchesWithoutSendingDays()
+    {
+        startOnPrograms();
+        server->methodResponses["PUT " + path("/programs/5/schedule")] = daysProgramJson();
+        click(find("schedule-days"));
+        QTRY_COMPARE(requestsTo("PUT", "/programs/5/schedule").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/programs/5/schedule");
+        QCOMPARE(sent.value("schedule").toString(), QStringLiteral("days"));
+        QVERIFY(!sent.contains("days"));
+        QTRY_VERIFY(findVisible("daySlot-0"));
+        QVERIFY(!findVisible("day-0"));
+    }
+
+    void eachDaySlotNamesItsRoutineOrRest()
+    {
+        startOnPrograms(daysProgramJson());
+        QTRY_VERIFY(findVisible("daySlot-0"));
+        QVERIFY(find("schedule-days")->property("chosen").toBool());
+        QCOMPARE(findIn(find("daySlot-0"), "daySlotText")->property("text").toString(), QStringLiteral("Upper"));
+        QCOMPARE(findIn(find("daySlot-1"), "daySlotText")->property("text").toString(), QStringLiteral("Lower"));
+        QCOMPARE(findIn(find("daySlot-2"), "daySlotText")->property("text").toString(), QStringLiteral("Rest"));
+        QCOMPARE(find("routinesHeading")->property("text").toString(), QStringLiteral("Routines, by day"));
+        QCOMPARE(find("daysHint")->property("text").toString(),
+                 QStringLiteral("Each day shows its own routine; the days between are for resting."));
+    }
+
+    void pickingARoutineForADaySendsTheWholeWeek()
+    {
+        startOnPrograms(daysProgramJson());
+        server->methodResponses["PUT " + path("/programs/5/schedule")] = daysProgramJson();
+        QTRY_VERIFY(findVisible("daySlot-2"));
+        click(find("daySlot-2"));
+        QTRY_VERIFY(findVisible("daySlotOption-50"));
+        click(find("daySlotOption-50"));
+        QTRY_COMPARE(requestsTo("PUT", "/programs/5/schedule").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/programs/5/schedule");
+        QCOMPARE(sent.value("schedule").toString(), QStringLiteral("days"));
+        QCOMPARE(sent.value("days").toArray(), QJsonArray({
+            QJsonObject({{"weekday", 0}, {"routineId", 50}}), QJsonObject({{"weekday", 1}, {"routineId", 51}}),
+            QJsonObject({{"weekday", 2}, {"routineId", 50}}), QJsonObject({{"weekday", 3}, {"routineId", 50}}),
+            QJsonObject({{"weekday", 4}, {"routineId", 51}})}));
+    }
+
+    void restTakesADaysRoutineAway()
+    {
+        startOnPrograms(daysProgramJson());
+        server->methodResponses["PUT " + path("/programs/5/schedule")] = daysProgramJson();
+        QTRY_VERIFY(findVisible("daySlot-4"));
+        click(find("daySlot-4"));
+        QTRY_VERIFY(findVisible("daySlotOption-rest"));
+        click(find("daySlotOption-rest"));
+        QTRY_COMPARE(requestsTo("PUT", "/programs/5/schedule").size(), 1);
+        const QJsonArray days = lastBodyTo("PUT", "/programs/5/schedule").value("days").toArray();
+        QCOMPARE(days.size(), 3);
+        for (const QJsonValue &day : days)
+            QVERIFY(day.toObject().value("weekday").toInt() != 4);
+    }
+
+    void routineCardsShowTheirDaysOnSetDays()
+    {
+        startOnPrograms(daysProgramJson());
+        settle();
+        const QList<QQuickItem *> cards = visibleItems("routineRow");
+        QCOMPARE(cards.size(), 2);
+        QCOMPARE(findIn(cards[0], "routineDays", true)->property("text").toString(), QStringLiteral("Mon · Thu"));
+        QCOMPARE(findIn(cards[1], "routineDays", true)->property("text").toString(), QStringLiteral("Tue · Fri"));
+        QVERIFY(!findIn(cards[0], "routineNextUp", true) && !findIn(cards[1], "routineNextUp", true));
+    }
+
+    void theHeadingLineSaysTodaysRoutineOnSetDays()
+    {
+        // Tuesday 17 November: Lower's day.
+        server->responses[path("/today")] = R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},
+ "schedule":"days","restDay":false,"today":{"routineId":51,"title":"Lower"},
+ "nextUp":{"routineId":51,"title":"Lower","items":[]},"plannedDay":"2026-11-17","crowns":[],"week":[]}})";
+        startOnPrograms(daysProgramJson());
+        QTRY_COMPARE(find("programSummary")->property("text").toString(),
+                     QStringLiteral("2 routines, on set days · Today: Lower"));
+    }
+
+    void onARestDayTheHeadingNamesTheNextDaysRoutine()
+    {
+        server->responses[path("/today")] = R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},
+ "schedule":"days","restDay":true,"today":null,
+ "nextUp":{"routineId":50,"title":"Upper","items":[]},"plannedDay":"2026-11-19","crowns":[],"week":[]}})";
+        startOnPrograms(daysProgramJson());
+        QTRY_COMPARE(find("programSummary")->property("text").toString(),
+                     QStringLiteral("2 routines, on set days · Thursday: Upper"));
     }
 
     void openingAnotherProgramClosesTheNamingCard()
