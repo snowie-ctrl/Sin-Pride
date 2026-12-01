@@ -244,6 +244,8 @@ const fieldProblems = {
     itemId: "That exercise is in this workout twice",
     routineId: "That routine isn't available any more",
     kind: "A steady stretch is noted, not taken",
+    ramp: "Each set's reps are 1 to 100, low to high, with a weight of 0 to 2,000 on every set or on none",
+    schedule: "This program runs on set days; give each day its routine there",
 }
 export function fieldProblem(field) { return fieldProblems[field] || "That doesn't look right" }
 
@@ -509,3 +511,37 @@ export function chartUnit(view, measure, units) {
 export const yourRecords = "Your records"
 export const yourRecent = "Your last workouts with it"
 export const noHistoryYet = "Not logged yet. Its records start with the first workout."
+
+// ---- Routine planning (routine-planning spec sections 1, 2, 5) ----
+// Ramps: a routine item with its own reps and weight on each set.
+export const sameEverySet = "Same every set"
+export const setBySet = "Set by set"
+export function setNumber(n) { return `Set ${n}` }
+function rampNumber(v) { return String(Math.round(Number(v) * 100) / 100) }
+function rampRange(low, high) { return low === high ? `${low}` : `${low}–${high}` }
+function hasWeight(s) { return s.targetWeight !== null && s.targetWeight !== undefined && s.targetWeight !== "" }
+// "135 → 155 → 175 lb · 10–12 / 8–10 / 6–8"; a ramp with no weights: "10–12 / 8–10 / 6–8 reps".
+export function rampTarget(item) {
+    const sets = item.ramp || []
+    const ranges = sets.map(s => rampRange(s.repsMin, s.repsMax)).join(" / ")
+    if (!sets.length || !sets.every(hasWeight))
+        return `${ranges} reps`
+    return `${sets.map(s => rampNumber(s.targetWeight)).join(" → ")} ${item.targetUnit} · ${ranges}`
+}
+export function rampWeights(weights, unit) { return `${weights.map(rampNumber).join(" → ")} ${unit}` }
+export function rampShiftBy(text) { return `+${text} on every set` }
+export function moreRepsEach(n) { return `${n} more reps on each` }
+export function rampChip(p) { return `Every set topped out: try ${p}` }
+export const rampRepsChip = rampChip(moreRepsEach(2))
+// Set days: a program whose routines each have their weekdays; the days between are rest days. Nothing here ever
+// mentions a day that went by without its workout.
+export const inRotation = "In rotation"
+export const onSetDays = "On set days"
+export const routinesByDay = "Routines, by day"
+export const restDayEyebrow = "Rest day"
+export const restWord = "Rest"
+export const restDayLine = "Muscles grow on days like this."
+export const setDaysHint = "Each day shows its own routine; the days between are for resting."
+export function todayRoutine(title) { return `Today: ${title}` }
+export function dayRoutine(weekday, title) { return `${weekdaysLong[weekday] || ""}: ${title}` }
+export function routinesOnSetDays(n) { return `${routineCount(n)}, on set days` }
