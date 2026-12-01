@@ -35,17 +35,56 @@ def weekStartDate(today, weekStart):
     return today - timedelta(days=back)
 
 
-def week(today, weekStart, weekdays, doneDates):
+def week(today, weekStart, weekdays, doneDates, assignments=None):
     """The 7 days of the week holding today (plan decision 22): done from any workout that day; planned only today
-    and later, and never on a done day, so a past planned day with no workout shows nothing."""
+    and later, and never on a done day, so a past planned day with no workout shows nothing. On set days
+    (`assignments`, routine planning spec §2) planned means an assigned weekday and each day names its routine, past
+    ones included: a name, never a mark."""
+    planning = weekdays if assignments is None else set(assignments)
     first = weekStartDate(today, weekStart)
     days = []
     for n in range(7):
         day = first + timedelta(days=n)
         done = day in doneDates
-        days.append({"date": day.isoformat(), "weekday": day.weekday(), "done": done,
-                     "planned": not done and day >= today and day.weekday() in weekdays})
+        entry = {"date": day.isoformat(), "weekday": day.weekday(), "done": done,
+                 "planned": not done and day >= today and day.weekday() in planning}
+        if assignments is not None:
+            entry["routineId"] = assignments.get(day.weekday())
+        days.append(entry)
     return days
+
+
+# ---- Set days (routine planning spec §2). `assignments` is {weekday: routineId} for the weekdays that hold a
+# routine; every other weekday is a rest day. The calendar decides: nothing a past day held or didn't changes a later
+# day. ----
+
+def scheduledNextUp(today, assignments, loggedToday):
+    """The first day from today whose weekday holds a routine, and that routine; today counts unless a workout is
+    already logged today. (None, None) when no weekday holds one."""
+    day = plannedDay(today, set(assignments), loggedToday)
+    return (day, assignments[day.weekday()]) if day else (None, None)
+
+
+def restDay(today, assignments, loggedToday):
+    """Today holds no routine and nothing is logged today (Today's rest-day card)."""
+    return not loggedToday and today.weekday() not in assignments
+
+
+def nextScheduledAfter(day, assignments):
+    """The routine of the first assigned day after `day` (the result card's next up), or None."""
+    following = plannedDay(day + timedelta(days=1), set(assignments), False)
+    return assignments[following.weekday()] if following else None
+
+
+def seedAssignments(weekdays, routineIds, stored):
+    """Switching to set days: the assignments stored from before when any still names a routine of the program;
+    otherwise the planned weekdays filled with the routines in rotation order, round and round."""
+    kept = {weekday: routineId for weekday, routineId in stored.items() if routineId in routineIds}
+    if kept:
+        return kept
+    if not routineIds:
+        return {}
+    return {weekday: routineIds[n % len(routineIds)] for n, weekday in enumerate(sorted(weekdays))}
 
 
 # ---- Units (spec §5: comparisons convert to kg internally; shown as entered) ----

@@ -74,6 +74,73 @@ def test_aMissedDayIsNeverShownAsPlanned():
     assert [d["done"] for d in days[:3]] == [False, False, False]
 
 
+# ---- Set days (routine planning spec §2): Upper on Mon and Thu, Lower on Tue and Fri ----
+
+UPPER, LOWER = 50, 51
+UL = {0: UPPER, 1: LOWER, 3: UPPER, 4: LOWER}
+THU, FRI = (SUN + timedelta(days=n) for n in (4, 5))
+
+
+@pytest.mark.parametrize("today,logged,want", [
+    (MON, False, (MON, UPPER)),           # a routine's day: today's own
+    (TUE, False, (TUE, LOWER)),           # the calendar decides: Monday's Upper does not carry over
+    (MON, True, (TUE, LOWER)),            # already logged today: the next assigned day
+    (WED, False, (THU, UPPER)),           # a rest day: the next assigned day
+    (FRI, True, (MON + timedelta(days=7), UPPER)),   # wraps into next week
+    (SAT, False, (MON + timedelta(days=7), UPPER)),
+])
+def test_scheduledNextUp(today, logged, want):
+    assert rules.scheduledNextUp(today, UL, logged) == want
+
+
+def test_nothingAssignedHasNothingNext():
+    assert rules.scheduledNextUp(MON, {}, False) == (None, None)
+
+
+@pytest.mark.parametrize("today,logged,want", [
+    (WED, False, True), (WED, True, False),   # training anyway on a rest day: not a rest day any more
+    (MON, False, False), (SAT, False, True),
+])
+def test_restDay(today, logged, want):
+    assert rules.restDay(today, UL, logged) is want
+    assert rules.restDay(today, {}, False) is True
+
+
+@pytest.mark.parametrize("day,want", [(MON, LOWER), (TUE, UPPER), (WED, UPPER), (FRI, UPPER), (SAT, UPPER)])
+def test_nextScheduledAfter(day, want):
+    assert rules.nextScheduledAfter(day, UL) == want
+    assert rules.nextScheduledAfter(day, {}) is None
+
+
+def test_trainingEarlyChangesNothingLater():
+    # Thursday's Upper logged on Wednesday: Thursday is still Upper.
+    assert rules.scheduledNextUp(THU, UL, False) == (THU, UPPER)
+
+
+@pytest.mark.parametrize("weekdays,routines,stored,want", [
+    ([0, 1, 3, 4], [50, 51], {0: None, 1: None, 3: None, 4: None}, UL),     # filled in rotation order
+    ([0, 2, 4], [50, 51, 52], {0: None, 2: None, 4: None}, {0: 50, 2: 51, 4: 52}),
+    ([], [50, 51], {}, {}),                                                  # no planned days: every day rests
+    ([0, 1], [], {0: None, 1: None}, {}),                                    # no routines: nothing to place
+    ([0, 1, 3], [50, 51], {0: 51, 1: None, 3: 50}, {0: 51, 3: 50}),          # stored ones come back as they were
+    ([0, 1], [50, 51], {0: 99, 1: None}, {0: 50, 1: 51}),                    # only a gone routine stored: fill anew
+])
+def test_seedAssignments(weekdays, routines, stored, want):
+    assert rules.seedAssignments(weekdays, routines, stored) == want
+
+
+def test_aSetDaysWeekNamesEachDaysRoutine():
+    days = rules.week(WED, "mon", set(UL), {MON}, UL)
+    assert [d["routineId"] for d in days] == [UPPER, LOWER, None, UPPER, LOWER, None, None]
+    # Planned only today and later on an assigned day; a past assigned day with no workout carries only its routine.
+    assert [d["planned"] for d in days] == [False, False, False, True, True, False, False]
+    assert days[1]["done"] is False and days[1]["planned"] is False and days[1]["routineId"] == LOWER
+
+
+def test_aRotationWeekHasNoRoutineKey():
+    assert all("routineId" not in d for d in rules.week(WED, "mon", {0, 2, 4}, set()))
+
+
 # ---- Records, crowns, series, last time (spec §5; plan decisions 10-13) ----
 
 D1, D2, D3, D4 = (date(2026, 11, d) for d in (2, 5, 9, 12))
