@@ -98,6 +98,20 @@ def test_signUpMakesTheProfileInTheSameTransaction(anonClient, useDb):
     assert conn.commits == 1
 
 
+def test_signUpGivesTheNewAccountEveryPieceOfEquipment(anonClient, useDb, routes):
+    conn = useDb(fetchone=[{"KeyValue": "k1", "Used": 0}, None], lastrowids={"Users": [12]})
+    post(anonClient, "/auth", {"username": "bea", "password": "long-enough", "fingerprint": "f2", "key": "k1"})
+    inserts = conn.cur.statements("INSERT INTO UserEquipment")
+    assert [p for _, p in inserts] == [(12, word) for word in routes.catalog.EQUIPMENT]
+    assert conn.commits == 1
+
+
+def test_signingInGivesNoEquipment(anonClient, useDb):
+    conn = useDb(fetchone=[{"UserID": 7, "Username": "ann", "PasswordHash": HASH}])
+    post(anonClient, "/auth", {"username": "ann", "password": "right-password", "fingerprint": "f1"})
+    assert not conn.cur.statements("INSERT INTO UserEquipment")
+
+
 def test_signingInMakesNoProfile(anonClient, useDb):
     conn = useDb(fetchone=[{"UserID": 7, "Username": "ann", "PasswordHash": HASH}])
     post(anonClient, "/auth", {"username": "ann", "password": "right-password", "fingerprint": "f1"})

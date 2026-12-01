@@ -91,17 +91,18 @@ export const goalTitle = "Goal"
 export const daysPerWeekTitle = "Days a week"
 export const weekStartTitle = "Week starts on"
 export const equipmentTitleSettings = "Your equipment"
+export const equipmentAllOn = "Everything is on until you turn off what you don't have."
 export const introTitleSettings = "Introduction"
 export const replayIntro = "Show the introduction again"
 export const replayHint = "It only ever adds a program; yours stay as they are."
 export const lookTitle = "Look"
+export const lookLabel = "Colours and type"
 export const resetLook = "Reset the look"
 export const settingsSaved = "Saved"
 export const profileUnavailable = "Your settings can't be loaded right now."
 
 export const catalogTitle = "Catalog"
 export const catalogFilter = "Narrow by name"
-export const quickSearch = "Find an exercise (Ctrl+K)"
 export const nothingFound = "No exercise by that name"
 export const filtersTitle = "Filters"
 export const resetFilters = "Reset"
@@ -319,6 +320,8 @@ export const noRoutines = "No routines yet. Add the first below."
 export const goneElsewhere = "That was changed or removed on another device, so it's been closed here."
 export function routineCount(n) { return n === 1 ? "1 routine" : `${n} routines` }
 export function exerciseCount(n) { return n === 1 ? "1 exercise" : `${n} exercises` }
+export function routinesInRotation(n) { return `${routineCount(n)}, in rotation` }
+export const create = "Create"
 export function deleteProgramQuestion(title) {
     return `Delete ${title}? Its routines go with it. Workouts you've logged keep everything.`
 }
@@ -327,6 +330,7 @@ export function deleteRoutineQuestion(title) { return `Delete ${title}? Workouts
 // ---- The Routine editor ----
 export function backTo(title) { return `Back to ${title}` }
 export const addExercise = "Add exercise"
+export const addExercisePlus = "+ Add exercise"
 export const remove = "Remove"
 export const setsLabel = "Sets"
 export const repsLabel = "Reps"
@@ -342,6 +346,22 @@ export const showEverything = "Show everything"
 export const pickerNothing = "Nothing that fits your equipment. Show everything?"
 export const routineMissing = "That routine isn't open any more."
 export const backToPrograms = "Back to Programs"
+
+// The facelift's routine editor (layout R1). (`rename`, `more`, `backCrumb` and `routineSummary` came in Task 2.)
+export const addExercisesTitle = "Add exercises"
+export const inThisRoutine = "In this routine"
+export const addANote = "+ Add a note"
+export const equipmentMine = "Mine"
+export const equipmentEverything = "Everything"
+export const routineEmpty = "No exercises yet. Pick some from Add exercises."
+// Shared by the facelift's pages (Today, Programs, the routine editor, Exercise).
+export const rename = "Rename"
+export const more = "More"
+export function backCrumb(title) { return `‹ ${title}` }
+// "6 exercises · 18 sets": exercises first, unlike logSummary.
+export function routineSummary(exercises, sets) {
+    return `${exerciseCount(exercises)} · ${sets === 1 ? "1 set" : sets + " sets"}`
+}
 
 // ---- Own exercises and Add to a routine ----
 export const addOwnExercise = "Add my own exercise"
@@ -465,6 +485,13 @@ export const historyTitle = "History"
 export const estimatedShort = "est. 1RM"
 export function workoutTitle(title) { return title || "Free workout" }
 export function historyCounts(exercises, sets) { return logSummary(sets, exercises) }
+
+// Facelift (spec §3, §5): Progress' empty state says what will come; a week's bar is named by its first day ("16 Nov").
+export const progressEmptyWhat = "Every exercise you log gets its chart and records here, with your workouts week by week."
+export function weekBarDay(iso) {
+    const d = new Date(dayNumber(iso) * 86400000)
+    return `${d.getUTCDate()} ${months[d.getUTCMonth()]}`
+}
 const recordLabels = { heaviest: "Heaviest", e1rm: "Best estimated 1-rep max", reps: "Most reps", time: "Longest",
                        distance: "Farthest", pace: "Fastest pace" }
 export function recordLabel(kind) { return recordLabels[kind] || kind }

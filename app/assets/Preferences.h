@@ -50,9 +50,57 @@ class Preferences : public QObject
     Q_PROPERTY(QVariantMap defaults READ defaults CONSTANT)
     Q_PROPERTY(QString storagePath READ storagePath CONSTANT)
 
+        // The size step (facelift spec §1): 1.0 below a 1900px window, 1.3 at or above. Read-only, so it is neither
+        // saved nor reset; Main.qml tells it the window's width.
+    Q_PROPERTY(double sizeScale READ sizeScale NOTIFY scaledChanged)
+        // Scaled sizes the pages use: each is its base times sizeScale, rounded. They follow their base token too.
+    Q_PROPERTY(int sTitle READ sTitle NOTIFY scaledChanged)
+    Q_PROPERTY(int sHeading READ sHeading NOTIFY scaledChanged)
+    Q_PROPERTY(int sBody READ sBody NOTIFY scaledChanged)
+    Q_PROPERTY(int sLabel READ sLabel NOTIFY scaledChanged)
+    Q_PROPERTY(int sCaption READ sCaption NOTIFY scaledChanged)
+    Q_PROPERTY(int sEyebrow READ sEyebrow NOTIFY scaledChanged)
+    Q_PROPERTY(int sTarget READ sTarget NOTIFY scaledChanged)
+    Q_PROPERTY(int sName READ sName NOTIFY scaledChanged)
+    Q_PROPERTY(int sCardTitle READ sCardTitle NOTIFY scaledChanged)
+    Q_PROPERTY(int sGapS READ sGapS NOTIFY scaledChanged)
+    Q_PROPERTY(int sGapM READ sGapM NOTIFY scaledChanged)
+    Q_PROPERTY(int sGapL READ sGapL NOTIFY scaledChanged)
+    Q_PROPERTY(int sRadius READ sRadius NOTIFY scaledChanged)
+    Q_PROPERTY(int sControlRadius READ sControlRadius NOTIFY scaledChanged)
+    Q_PROPERTY(int sControl READ sControl NOTIFY scaledChanged)
+    Q_PROPERTY(int sTile READ sTile NOTIFY scaledChanged)
+    Q_PROPERTY(int sRail READ sRail NOTIFY scaledChanged)
+    Q_PROPERTY(int sMaxContent READ sMaxContent NOTIFY scaledChanged)
+
 public:
     explicit Preferences(QObject *parent = nullptr);
     ~Preferences() override;
+
+    static constexpr int WideWindow = 1900;
+    static constexpr double WideScale = 1.3;
+
+    double sizeScale() const { return m_sizeScale; }
+    Q_INVOKABLE void setWindowWidth(int width);
+
+    int sTitle() const { return scaled(fontSizeDisplay); }
+    int sHeading() const { return scaled(fontSizeHeading); }
+    int sBody() const { return scaled(fontSizeBody); }
+    int sLabel() const { return scaled(fontSizeLabel); }
+    int sCaption() const { return scaled(fontSizeCaption); }
+    int sEyebrow() const { return scaled(11); }
+    int sTarget() const { return scaled(20); }
+    int sName() const { return scaled(16); }
+    int sCardTitle() const { return scaled(22); }
+    int sGapS() const { return scaled(spacingSmall); }
+    int sGapM() const { return scaled(spacingMedium); }
+    int sGapL() const { return scaled(spacingLarge); }
+    int sRadius() const { return scaled(cornerRadius); }
+    int sControlRadius() const { return scaled(controlRadius); }
+    int sControl() const { return scaled(38); }
+    int sTile() const { return scaled(tileWidth); }
+    int sRail() const { return scaled(84); }
+    int sMaxContent() const { return scaled(1760); }
 
     QVariantMap defaults() const { return m_defaults; }
     QString storagePath() const;
@@ -66,7 +114,7 @@ public:
         // Type: Segoe UI for reading, the bundled heading face (spec §7) for headings and page titles.
     QString appFont =           QStringLiteral("Segoe UI");
     QString headingFont =       QStringLiteral("Cinzel");
-    int     fontSizeDisplay =   26;   // a page's own title, an exercise's name
+    int     fontSizeDisplay =   44;   // a page's own title (facelift spec §2)
     int     fontSizeHeading =   18;   // section headings
     int     fontSizeBody =      14;   // body text, list rows, buttons
     int     fontSizeLabel =     13;   // tile titles, field labels, chips
@@ -94,10 +142,11 @@ public:
     QColor  dangerColor =         QColor(0xe5484d); // errors; destructive buttons are outlined in it
     QColor  successColor =        QColor(0x4fbf8b);
         // Browsing
-    int     tileWidth =         200;
+    int     tileWidth =         240;  // the Catalog's minimum tile width; tiles grow to fill the row
     bool    filterPanelCollapsed = false;
 
 signals:
+    void scaledChanged();
     void appFontChanged();
     void headingFontChanged();
     void fontSizeDisplayChanged();
@@ -131,6 +180,8 @@ private slots:
     void scheduleSave();
 
 private:
+    int scaled(int base) const { return qRound(base * m_sizeScale); }
+    double m_sizeScale = 1.0;
     void load();
     void save();
     QVariant clamped(const QString &key, const QVariant &value) const;

@@ -73,14 +73,21 @@ qt_add_qml_module(pride_ui
         qml/pages/RoutinePage.qml
         qml/pages/LogPage.qml
         qml/pages/ProgressPage.qml
-        qml/component/QuickSearch.qml
         qml/component/TintedIcon.qml
+        qml/component/IconButton.qml
+        qml/component/MoreMenu.qml
+        qml/component/Pill.qml
+        qml/component/Eyebrow.qml
+        qml/component/EmptyState.qml
+        qml/component/PageColumn.qml
         qml/component/ActionButton.qml
         qml/component/InputField.qml
         qml/component/NumberField.qml
         qml/component/ExercisePicker.qml
+        qml/component/ExercisePickerDialog.qml
         qml/component/Chip.qml
         qml/component/Segmented.qml
+        qml/component/SplitStage.qml
         qml/component/Caption.qml
         qml/component/Problem.qml
         qml/component/PictureFrame.qml
@@ -88,11 +95,11 @@ qt_add_qml_module(pride_ui
         qml/component/FilterPanel.qml
         qml/component/WeekStrip.qml
         qml/component/DayChips.qml
+        qml/component/DashedCard.qml
         qml/component/ConfirmDialog.qml
         qml/component/OwnExerciseForm.qml
         qml/component/AddToRoutine.qml
         qml/component/GoldChip.qml
-        qml/component/CrownCard.qml
         qml/component/SetChip.qml
         qml/component/SetEditor.qml
         qml/component/ResultCard.qml

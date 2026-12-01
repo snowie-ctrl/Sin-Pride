@@ -7,16 +7,16 @@ TextField {
     id: field
 
     width: parent ? parent.width : 300
-    height: 40
-    leftPadding: 12
+    height: Preferences.sControl + Math.round(2 * Preferences.sizeScale)
+    leftPadding: Math.round(12 * Preferences.sizeScale)
     color: Preferences.textPrimary
     placeholderTextColor: Preferences.textMuted
     font.family: Preferences.appFont
-    font.pixelSize: Preferences.fontSizeBody
+    font.pixelSize: Preferences.sBody
     selectByMouse: true
 
     background: Rectangle {
-        radius: Preferences.controlRadius
+        radius: Preferences.sControlRadius
         color: Preferences.backgroundTertiary
         border.width: field.activeFocus ? 1 : 0
         border.color: Preferences.accentColor

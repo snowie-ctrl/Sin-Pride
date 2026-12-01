@@ -140,6 +140,10 @@ def auth():
             # In the same transaction as the account, so no account ever exists without its profile. The columns'
             # defaults are the spec's (lb, general, 3 days, 5 lb and 10 lb, Monday), and the intro is pending.
             cur.execute("INSERT INTO Profiles (UserID) VALUES (%s)", (uid,))
+            # Everything is on until the person turns off what they don't have (facelift spec section 4), so the
+            # catalog never quietly hides exercises from someone who skipped the intro.
+            for word in catalog.EQUIPMENT:
+                cur.execute("INSERT INTO UserEquipment (UserID, Equipment) VALUES (%s, %s)", (uid, word))
         else:
             cur.execute("SELECT UserID, Username, PasswordHash FROM Users WHERE Username = %s", (username,))
             user = cur.fetchone()

@@ -12,7 +12,7 @@ app's routes (`/api/pride/`) are public through Pride's tunnel hostname, and eve
 | `prideSession.py`, `prideCatalog.py`, `prideChecks.py`, `prideRules.py`, `prideHistory.py`, `prideStarters.py` | `/database/API/util/` |
 | `starters/*.json` | `/database/API/util/starters/` (`prideStarters.py` looks for a `starters` folder beside itself) |
 | `prideAdminConfig.json` (from `prideAdminConfig.example.json`; never committed) | `/database/API/util/`, `chmod 600` |
-| `prideSmoke.py` | `/database/API/util/` (only for the smoke test; harmless if left) |
+| `prideSmoke.py`, `prideFillEquipment.py` | `/database/API/util/` (smoke: only for the smoke test; harmless if left) |
 | `schema.sql` | run once by the owner, into the scratch database and then `prideDB` |
 | `liveCheck.py` | never deployed; run from the PC |
 
@@ -155,3 +155,14 @@ typed by the owner on plutus.
 15. **The app (owner).** Unzip `Pride-1.0-windows-x64.zip` (`app/release.ps1`), put `config\secrets.json` beside
     `Pride.exe` (`apiBase` the tunnel hostname's `/api/pride`, `lanApiBase` the LAN base), sign up with the key, and go
     through the spec's "Done when" at home and away.
+
+## Facelift release
+
+After the rollout above, the desktop facelift needs one server change: a new account starts with every piece of
+equipment, and accounts that have none get it once.
+
+1. **Copy the files (Claude).** Copy `prideRoutes.py` and `prideFillEquipment.py` the way step 2 above copies files,
+   and compile them.
+2. **Restart (owner).** Restart the API the usual way (step 8).
+3. **Fill (Claude, with the owner's go-ahead).** `cd /database/API && /database/venv/bin/python -m util.prideFillEquipment`,
+   once. It prints how many accounts it filled; running it again fills none.

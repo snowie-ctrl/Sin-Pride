@@ -13,10 +13,10 @@ Popup {
 
     modal: true
     anchors.centerIn: Overlay.overlay
-    width: 420
-    padding: Preferences.spacingLarge
+    width: Math.round(420 * Preferences.sizeScale)
+    padding: Preferences.sGapL
     background: Rectangle {
-        radius: Preferences.cornerRadius
+        radius: Preferences.sRadius
         color: Preferences.backgroundSecondary
         border.color: Preferences.borderColor
     }
@@ -26,18 +26,18 @@ Popup {
     Column {
         objectName: "confirmDialog"
         width: parent.width
-        spacing: Preferences.spacingMedium
+        spacing: Preferences.sGapM
         Text {
             width: parent.width
             text: dialog.text
             wrapMode: Text.Wrap
             color: Preferences.textPrimary
             font.family: Preferences.appFont
-            font.pixelSize: Preferences.fontSizeBody
+            font.pixelSize: Preferences.sBody
         }
         Row {
             anchors.right: parent.right
-            spacing: Preferences.spacingSmall
+            spacing: Preferences.sGapS
             ActionButton { objectName: "confirmNo"; text: Words.keepIt; onClicked: dialog.close() }
             ActionButton {
                 objectName: "confirmYes"

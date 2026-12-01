@@ -6,7 +6,7 @@ Text {
     height: visible ? implicitHeight : 0
     color: Preferences.dangerColor
     font.family: Preferences.appFont
-    font.pixelSize: Preferences.fontSizeLabel
+    font.pixelSize: Preferences.sLabel
     wrapMode: Text.WordWrap
     width: parent ? parent.width : implicitWidth
 }

@@ -6,6 +6,6 @@ Text {
 
     color: muted ? Preferences.textMuted : Preferences.textSecondary
     font.family: Preferences.appFont
-    font.pixelSize: Preferences.fontSizeLabel
+    font.pixelSize: Preferences.sLabel
     wrapMode: Text.WordWrap
 }

@@ -25,10 +25,10 @@ Popup {
 
     modal: true
     anchors.centerIn: Overlay.overlay
-    width: 420
-    padding: Preferences.spacingLarge
+    width: Math.round(420 * Preferences.sizeScale)
+    padding: Preferences.sGapL
     background: Rectangle {
-        radius: Preferences.cornerRadius
+        radius: Preferences.sRadius
         color: Preferences.backgroundSecondary
         border.color: Preferences.borderColor
     }
@@ -97,7 +97,7 @@ Popup {
     Column {
         objectName: "addToRoutinePopup"
         width: parent.width
-        spacing: Preferences.spacingSmall
+        spacing: Preferences.sGapS
 
         Text {
             width: parent.width
@@ -105,7 +105,7 @@ Popup {
             wrapMode: Text.Wrap
             color: Preferences.textPrimary
             font.family: Preferences.headingFont
-            font.pixelSize: Preferences.fontSizeHeading
+            font.pixelSize: Preferences.sHeading
         }
 
         Text {
@@ -116,7 +116,7 @@ Popup {
             wrapMode: Text.Wrap
             color: Preferences.textMuted
             font.family: Preferences.appFont
-            font.pixelSize: Preferences.fontSizeBody
+            font.pixelSize: Preferences.sBody
         }
         // A list that could not load is not an empty one: say so rather than send the person to make a program.
         Text {
@@ -127,7 +127,7 @@ Popup {
             wrapMode: Text.Wrap
             color: Preferences.dangerColor
             font.family: Preferences.appFont
-            font.pixelSize: Preferences.fontSizeBody
+            font.pixelSize: Preferences.sBody
         }
         ActionButton {
             objectName: "addToRoutineOpenPrograms"
@@ -143,16 +143,16 @@ Popup {
                 required property var modelData
                 objectName: "addProgramRow"
                 width: root.availableWidth
-                height: 40
-                radius: Preferences.controlRadius
+                height: Math.round(40 * Preferences.sizeScale)
+                radius: Preferences.sControlRadius
                 color: rowMouse.containsMouse ? Preferences.backgroundTertiary : "transparent"
                 border.color: Preferences.borderColor
                 Text {
-                    anchors { left: parent.left; leftMargin: Preferences.spacingMedium; verticalCenter: parent.verticalCenter }
+                    anchors { left: parent.left; leftMargin: Preferences.sGapM; verticalCenter: parent.verticalCenter }
                     text: parent.modelData.title + (parent.modelData.active ? "  ·  " + Words.activeBadge : "")
                     color: Preferences.textPrimary
                     font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeBody
+                    font.pixelSize: Preferences.sBody
                 }
                 MouseArea {
                     id: rowMouse
@@ -171,16 +171,16 @@ Popup {
                 required property var modelData
                 objectName: "addRoutineRow"
                 width: root.availableWidth
-                height: 40
-                radius: Preferences.controlRadius
+                height: Math.round(40 * Preferences.sizeScale)
+                radius: Preferences.sControlRadius
                 color: routineMouse.containsMouse ? Preferences.backgroundTertiary : "transparent"
                 border.color: Preferences.borderColor
                 Text {
-                    anchors { left: parent.left; leftMargin: Preferences.spacingMedium; verticalCenter: parent.verticalCenter }
+                    anchors { left: parent.left; leftMargin: Preferences.sGapM; verticalCenter: parent.verticalCenter }
                     text: parent.modelData.title
                     color: Preferences.textPrimary
                     font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeBody
+                    font.pixelSize: Preferences.sBody
                 }
                 MouseArea {
                     id: routineMouse
@@ -201,7 +201,7 @@ Popup {
             wrapMode: Text.Wrap
             color: Preferences.textMuted
             font.family: Preferences.appFont
-            font.pixelSize: Preferences.fontSizeBody
+            font.pixelSize: Preferences.sBody
         }
 
         Text {
@@ -212,7 +212,7 @@ Popup {
             wrapMode: Text.Wrap
             color: Preferences.accentColor
             font.family: Preferences.appFont
-            font.pixelSize: Preferences.fontSizeBody
+            font.pixelSize: Preferences.sBody
             MouseArea { anchors.fill: parent; onClicked: root.close() }
         }
 

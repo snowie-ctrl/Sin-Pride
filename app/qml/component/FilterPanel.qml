@@ -3,7 +3,8 @@ import QtQuick.Controls
 import "../logic/words.mjs" as Words
 
 // The catalog's filter side panel (spec §6): a section per facet, each word a chip with how many exercises it
-// names. Within a facet any chosen word matches; across facets all must (Catalog).
+// names. Within a facet any chosen word matches; across facets all must (Catalog). The facelift keeps it as it is;
+// its sizes go through the size step.
 Rectangle {
     id: panel
     objectName: "filterPanel"
@@ -19,7 +20,7 @@ Rectangle {
 
     Flickable {
         anchors.fill: parent
-        anchors.margins: Preferences.spacingMedium
+        anchors.margins: Preferences.sGapM
         contentHeight: column.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -27,17 +28,17 @@ Rectangle {
         Column {
             id: column
             width: parent.width
-            spacing: Preferences.spacingLarge
+            spacing: Preferences.sGapL
 
             Item {
                 width: parent.width
-                height: 38
+                height: Preferences.sControl
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Words.filtersTitle
                     color: Preferences.textPrimary
                     font.family: Preferences.headingFont
-                    font.pixelSize: Preferences.fontSizeHeading
+                    font.pixelSize: Preferences.sHeading
                 }
                 ActionButton {
                     objectName: "resetFilters"
@@ -56,20 +57,20 @@ Rectangle {
                     required property string modelData
                     readonly property string facet: modelData
                     width: column.width
-                    spacing: Preferences.spacingSmall
+                    spacing: Preferences.sGapS
                     visible: (Catalog.options[section.facet] || []).length > 0
 
                     Text {
                         text: Words.facetTitles[section.facet]
                         color: Preferences.textSecondary
                         font.family: Preferences.appFont
-                        font.pixelSize: Preferences.fontSizeLabel
+                        font.pixelSize: Preferences.sLabel
                         font.bold: true
                     }
 
                     Flow {
                         width: parent.width
-                        spacing: 6
+                        spacing: Math.round(6 * Preferences.sizeScale)
                         Repeater {
                             model: Catalog.options[section.facet] || []
                             delegate: Chip {

@@ -16,9 +16,9 @@ Rectangle {
     property bool gold: false
     signal clicked()
 
-    implicitWidth: label.implicitWidth + (compact ? 24 : 32)
-    implicitHeight: compact ? 28 : 38
-    radius: Preferences.controlRadius
+    implicitWidth: label.implicitWidth + (compact ? Preferences.sGapL : Math.round(32 * Preferences.sizeScale))
+    implicitHeight: compact ? Math.round(28 * Preferences.sizeScale) : Preferences.sControl
+    radius: Preferences.sControlRadius
     opacity: enabled ? 1 : 0.45
     color: primary || danger || gold ? "transparent"
                                      : (mouse.containsMouse ? Qt.lighter(Preferences.backgroundTertiary, 1.25) : Preferences.backgroundTertiary)
@@ -39,7 +39,7 @@ Rectangle {
         text: button.text
         color: button.danger ? Preferences.dangerColor : button.gold ? Preferences.goldColor : Preferences.textPrimary
         font.family: Preferences.appFont
-        font.pixelSize: button.compact ? Preferences.fontSizeLabel : Preferences.fontSizeBody
+        font.pixelSize: button.compact ? Preferences.sLabel : Preferences.sBody
         font.bold: button.primary
     }
 

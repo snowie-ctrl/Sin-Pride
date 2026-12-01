@@ -5,6 +5,12 @@ import "../../qml/logic/words.mjs" as Words
 TestCase {
     name: "Words"
 
+    function test_routinesInRotation() {
+        compare(Words.routinesInRotation(2), "2 routines, in rotation")
+        compare(Words.routinesInRotation(1), "1 routine, in rotation")
+        compare(Words.create, "Create")
+    }
+
     function test_catalogWordsReadAsPridesOwn() {
         compare(Words.valueLabel("measure", "weight_reps"), "Weight × reps")
         compare(Words.valueLabel("measure", "distance_time"), "Distance and time")
@@ -131,5 +137,26 @@ TestCase {
             verify(Words.fieldProblem(field) !== Words.fieldProblem("made-up"), field)
         verify(Words.failure("closed").length > 0)
         compare(Words.earnedIt("Barbell Row", "140 lb"), "Earned it: Barbell Row goes to 140 lb.")
+    }
+
+    function test_theFaceliftsSharedWords() {
+        compare(Words.routineSummary(6, 18), "6 exercises · 18 sets")
+        compare(Words.routineSummary(1, 1), "1 exercise · 1 set")
+        compare(Words.backCrumb("Upper/Lower"), "‹ Upper/Lower")
+        compare(Words.more, "More")
+    }
+
+    function test_routineEditorWords() {
+        compare(Words.addExercisesTitle, "Add exercises")
+        compare(Words.inThisRoutine, "In this routine")
+        compare(Words.addANote, "+ Add a note")
+        compare(Words.equipmentMine, "Mine")
+        compare(Words.equipmentEverything, "Everything")
+    }
+
+    function test_faceliftProgressWords() {
+        compare(Words.weekBarDay("2026-11-16"), "16 Nov")
+        compare(Words.weekBarDay("2026-03-01"), "1 Mar")
+        verify(Words.progressEmptyWhat.length > 0)
     }
 }

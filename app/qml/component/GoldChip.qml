@@ -8,8 +8,8 @@ Rectangle {
     property string text: ""
     readonly property color gold: Preferences.goldColor
 
-    implicitWidth: row.implicitWidth + 24
-    implicitHeight: 28
+    implicitWidth: row.implicitWidth + Preferences.sGapL
+    implicitHeight: Math.round(28 * Preferences.sizeScale)
     radius: height / 2
     color: Qt.rgba(gold.r, gold.g, gold.b, 0.13)
     border.width: 1
@@ -18,14 +18,14 @@ Rectangle {
     Row {
         id: row
         anchors.centerIn: parent
-        spacing: 6
-        TintedIcon { anchors.verticalCenter: parent.verticalCenter; source: "qrc:/images/crown.svg"; size: 14; color: chip.gold }
+        spacing: Math.round(6 * Preferences.sizeScale)
+        TintedIcon { anchors.verticalCenter: parent.verticalCenter; source: "qrc:/images/crown.svg"; size: Math.round(14 * Preferences.sizeScale); color: chip.gold }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: chip.text
             color: chip.gold
             font.family: Preferences.appFont
-            font.pixelSize: Preferences.fontSizeLabel
+            font.pixelSize: Preferences.sLabel
         }
     }
 }

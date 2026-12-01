@@ -66,7 +66,7 @@ def catalogFolder():
 def newPerson(introState):
     return {"profile": {"units": "lb", "goal": "general", "daysPerWeek": 3, "upperIncrement": 5.0,
                         "lowerIncrement": 10.0, "weekStart": "mon", "introState": introState},
-            "equipment": [], "programs": {}, "nextId": 1000, "own": {}, "workouts": [],
+            "equipment": list(words.EQUIPMENT), "programs": {}, "nextId": 1000, "own": {}, "workouts": [],
             "suggestions": []}
 
 

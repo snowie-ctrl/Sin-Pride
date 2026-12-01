@@ -11,6 +11,11 @@
         <file>images/back.svg</file>
         <file>images/grip.svg</file>
         <file>images/crown.svg</file>
+        <file>images/close.svg</file>
+        <file>images/more.svg</file>
+        <file>images/pencil.svg</file>
+        <file>images/plus.svg</file>
+        <file>images/check.svg</file>
         <file>images/progress.svg</file>
     </qresource>
 </RCC>
