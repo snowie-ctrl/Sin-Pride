@@ -2904,6 +2904,29 @@ private slots:
         QTest::keyClick(window(), Qt::Key_Return);
     }
 
+    // Upper's curl as a ramp: 135 × 10–12, 155 × 8–10, 175 × 6–8 (routine planning spec §1).
+    static QByteArray rampProgramJson()
+    {
+        QByteArray program = programJson();
+        program.replace(R"("sets":3,"repsMin":8,"repsMax":12,"targetWeight":135,)",
+                        R"("sets":3,"repsMin":null,"repsMax":null,"targetWeight":null,)");
+        program.replace(R"("restSeconds":90,"note":null}]},)",
+                        R"("restSeconds":90,"note":null,"ramp":[{"repsMin":10,"repsMax":12,"targetWeight":135},)"
+                        R"({"repsMin":8,"repsMax":10,"targetWeight":155},{"repsMin":6,"repsMax":8,"targetWeight":175}]}]},)");
+        return program;
+    }
+
+    // Types into the n-th visible field of that name (the ramp's lines share their objectNames).
+    void replaceNth(const char *name, int n, const QString &text)
+    {
+        const QList<QQuickItem *> fields = visibleItems(QLatin1String(name));
+        QVERIFY(fields.size() > n);
+        click(fields[n]);
+        QTest::keyClick(window(), Qt::Key_A, Qt::ControlModifier);
+        type(text);
+        QTest::keyClick(window(), Qt::Key_Return);
+    }
+
     void theEditorShowsItsItems()
     {
         startInTheEditor();
@@ -2928,6 +2951,138 @@ private slots:
         QCOMPARE(sent.value("targetUnit").toString(), QStringLiteral("lb"));
         QCOMPARE(sent.value("restSeconds").toInt(), 90);
         QVERIFY(sent.contains("note") && sent.value("note").isNull());
+    }
+
+    void aPlainItemSendsNoRamp()
+    {
+        startInTheEditor();
+        server->methodResponses["PUT " + path("/routine-items/500")] = programJson();
+        replaceText("itemSets", "4");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QVERIFY(sent.contains("ramp") && sent.value("ramp").isNull());
+        // A plain item shows the toggle on Same every set and no set lines.
+        QVERIFY(find("itemRampMode-same")->property("chosen").toBool());
+        QCOMPARE(countVisible("rampLine"), 0);
+    }
+
+    void aRampShowsOneLinePerSet()
+    {
+        startInTheEditor(rampProgramJson());
+        QVERIFY(find("itemRampMode-ramp")->property("chosen").toBool());
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        const QList<QQuickItem *> weights = visibleItems("rampWeight");
+        QCOMPARE(weights.size(), 3);
+        QCOMPARE(weights[0]->property("text").toString(), QStringLiteral("135"));
+        QCOMPARE(weights[2]->property("text").toString(), QStringLiteral("175"));
+        QCOMPARE(visibleItems("rampRepsMin")[1]->property("text").toString(), QStringLiteral("8"));
+        QCOMPARE(visibleItems("rampSetLabel")[1]->property("text").toString(), QStringLiteral("Set 2"));
+        // The row's own reps and weight give way to the lines; sets and rest stay.
+        QVERIFY(!findVisible("itemRepsMin") && !findVisible("itemWeight"));
+        QVERIFY(findVisible("itemSets") && findVisible("itemRest"));
+    }
+
+    void setBySetCopiesTheRowIntoEverySet()
+    {
+        startInTheEditor();
+        server->methodResponses["PUT " + path("/routine-items/500")] = rampProgramJson();
+        click(find("itemRampMode-ramp"));
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QCOMPARE(sent.value("sets").toInt(), 3);
+        QVERIFY(sent.value("repsMin").isNull() && sent.value("repsMax").isNull() && sent.value("targetWeight").isNull());
+        QCOMPARE(sent.value("targetUnit").toString(), QStringLiteral("lb"));
+        const QJsonArray ramp = sent.value("ramp").toArray();
+        QCOMPARE(ramp.size(), 3);
+        for (const QJsonValue &set : ramp)
+            QCOMPARE(set.toObject(), QJsonObject({{"repsMin", 8}, {"repsMax", 12}, {"targetWeight", 135}}));
+    }
+
+    void oneSetsWeightSendsTheWholeRamp()
+    {
+        startInTheEditor(rampProgramJson());
+        server->methodResponses["PUT " + path("/routine-items/500")] = rampProgramJson();
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        replaceNth("rampWeight", 1, "160");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonArray ramp = lastBodyTo("PUT", "/routine-items/500").value("ramp").toArray();
+        QCOMPARE(ramp.size(), 3);
+        QCOMPARE(ramp[0].toObject().value("targetWeight").toDouble(), 135.0);
+        QCOMPARE(ramp[1].toObject().value("targetWeight").toDouble(), 160.0);
+        QCOMPARE(ramp[2].toObject().value("repsMin").toInt(), 6);
+    }
+
+    void moreSetsCopyTheLastAndFewerDropIt()
+    {
+        startInTheEditor(rampProgramJson());
+        QByteArray four = rampProgramJson();
+        four.replace(R"("sets":3,)", R"("sets":4,)");
+        four.replace(R"({"repsMin":6,"repsMax":8,"targetWeight":175}])", R"({"repsMin":6,"repsMax":8,"targetWeight":175},)"
+                                                                          R"({"repsMin":6,"repsMax":8,"targetWeight":175}])");
+        server->methodResponses["PUT " + path("/routine-items/500")] = four;
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        replaceText("itemSets", "4");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QCOMPARE(sent.value("sets").toInt(), 4);
+        QJsonArray ramp = sent.value("ramp").toArray();
+        QCOMPARE(ramp.size(), 4);
+        QCOMPARE(ramp[3].toObject(), ramp[2].toObject());
+        // The answer is the four-set ramp the server now holds (a program identical to the one on screen would not
+        // rebuild the cards); two sets drop the last two lines.
+        QTRY_COMPARE(countVisible("rampLine"), 4);
+        replaceText("itemSets", "2");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 2);
+        sent = lastBodyTo("PUT", "/routine-items/500");
+        ramp = sent.value("ramp").toArray();
+        QCOMPARE(ramp.size(), 2);
+        QCOMPARE(ramp[1].toObject().value("targetWeight").toDouble(), 155.0);
+    }
+
+    void sameEverySetKeepsTheTopSet()
+    {
+        startInTheEditor(rampProgramJson());
+        server->methodResponses["PUT " + path("/routine-items/500")] = programJson();
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        click(find("itemRampMode-same"));
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QVERIFY(sent.value("ramp").isNull());
+        QCOMPARE(sent.value("sets").toInt(), 3);
+        QCOMPARE(sent.value("repsMin").toInt(), 6);
+        QCOMPARE(sent.value("repsMax").toInt(), 8);
+        QCOMPARE(sent.value("targetWeight").toDouble(), 175.0);
+        QCOMPARE(sent.value("targetUnit").toString(), QStringLiteral("lb"));
+    }
+
+    void aBadSetIsCaughtUnderItsCard()
+    {
+        startInTheEditor(rampProgramJson());
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        replaceNth("rampRepsMin", 2, "9");
+        QTRY_VERIFY(findVisible("itemError"));
+        QVERIFY(requestsTo("PUT", "/routine-items/500").isEmpty());
+        QCOMPARE(visibleItems("rampRepsMin")[2]->property("text").toString(), QStringLiteral("9"));
+    }
+
+    void aTimeExerciseHasNoToggle()
+    {
+        // This test's own catalog adds Plank (id 6, measured by time); the shared catalogJson() is left alone, so
+        // the Catalog page's tile counts do not change.
+        QByteArray withPlank = catalogJson();
+        withPlank.replace(R"("steps":["Hang.","Pull."],"pictures":[]}]}})",
+                          R"("steps":["Hang.","Pull."],"pictures":[]},
+ {"id":6,"key":"Plank","source":"free-exercise-db","licence":"Unlicense","name":"Plank",
+  "category":"strength","level":"beginner","measure":"time","region":"full","removed":false,
+  "primary":["abdominals"],"secondary":[],"equipment":["bodyweight"],"steps":["Hold."],"pictures":[]}]}})");
+        server->responses[path("/catalog")] = withPlank;
+        QByteArray program = programJson();
+        program.replace(R"("exerciseId":1,)", R"("exerciseId":6,)");
+        program.replace(R"("repsMin":8,"repsMax":12,"targetWeight":135,"targetUnit":"lb","targetSeconds":null)",
+                        R"("repsMin":null,"repsMax":null,"targetWeight":null,"targetUnit":null,"targetSeconds":30)");
+        startInTheEditor(program);
+        QTRY_VERIFY(findVisible("itemSeconds"));
+        QVERIFY(!findVisible("itemRampMode-same") && !findVisible("itemRampMode-ramp"));
     }
 
     void aReversedRangeIsCaughtBeforeSending()
