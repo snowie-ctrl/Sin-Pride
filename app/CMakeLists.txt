@@ -87,6 +87,7 @@ qt_add_qml_module(pride_ui
         qml/component/ExercisePickerDialog.qml
         qml/component/Chip.qml
         qml/component/Segmented.qml
+        qml/component/SplitStage.qml
         qml/component/Caption.qml
         qml/component/Problem.qml
         qml/component/PictureFrame.qml

@@ -2262,6 +2262,41 @@ private slots:
         QVERIFY(findVisible("introPage"));
     }
 
+    void theIntroUsesTheSameSplit()
+    {
+        startInTheIntro();
+        window()->resize(1100, 700);
+        settle();
+        QQuickItem *art = findVisible("splitArt");
+        QVERIFY(art);
+        QQuickItem *title = findVisible("introTitle");
+        QVERIFY(title);
+        QCOMPARE(title->property("text").toString(), QStringLiteral("Welcome to Pride"));
+        QVERIFY(title->mapToScene(QPointF(title->width(), 0)).x() <= art->width());
+        // The step and its foot are on the right: Back on the left of the foot, Skip on its right with Next beside it.
+        for (const char *name : {"introNext", "introSkip"}) {
+            QQuickItem *button = findVisible(name);
+            QVERIFY2(button, name);
+            QVERIFY2(button->mapToScene(QPointF(0, 0)).x() >= art->width(), name);
+            QVERIFY2(button->mapToScene(QPointF(button->width(), 0)).x() <= window()->width(), name);
+        }
+        QVERIFY(find("introSkip")->x() > find("introNext")->x());
+        // Each step's title moves to the left side with it.
+        click(find("introNext"));
+        QTRY_COMPARE(find("introTitle")->property("text").toString(), QStringLiteral("How many days a week can you train?"));
+        QVERIFY(findVisible("introDays-4")->mapToScene(QPointF(0, 0)).x() >= art->width());
+        click(find("introBack"));
+        QTRY_COMPARE(find("introTitle")->property("text").toString(), QStringLiteral("Welcome to Pride"));
+        walkToTheStarter();
+        QCOMPARE(find("introTitle")->property("text").toString(), QStringLiteral("Here's a place to start"));
+        for (const char *name : {"introUseThis", "introTweak", "introBuildOwn"}) {
+            QQuickItem *button = findVisible(name);
+            QVERIFY2(button, name);
+            QVERIFY2(button->mapToScene(QPointF(0, 0)).x() >= art->width(), name);
+            QVERIFY2(button->mapToScene(QPointF(button->width(), 0)).x() <= window()->width(), name);
+        }
+    }
+
     void anUnknownDeviceShowsTheForm()
     {
         server->responses[path("/device/identify")] = R"({"status":"new"})";
@@ -2352,6 +2387,51 @@ private slots:
         start();
         QTRY_VERIFY_WITH_TIMEOUT(findVisible("unreachable"), 10000);
         QVERIFY(!findVisible("usernameField"));
+    }
+
+    void signInIsASplitScreenWithTheFormOnTheRight()
+    {
+        server->responses[path("/device/identify")] = R"({"status":"new"})";
+        start();
+        window()->resize(1280, 800);
+        QTRY_VERIFY(findVisible("usernameField"));
+        settle();
+        QQuickItem *art = findVisible("splitArt");
+        QQuickItem *form = findVisible("splitForm");
+        QVERIFY(art && form);
+        QCOMPARE(qRound(art->width()), qRound(1280 * 0.55));
+        QCOMPARE(qRound(form->width()), 360);
+        QVERIFY(form->mapToScene(QPointF(0, 0)).x() >= art->width());
+        QVERIFY(find("usernameField")->mapToScene(QPointF(0, 0)).x() >= art->width());
+        QCOMPARE(find("loginTitle")->property("text").toString(), QStringLiteral("Sign in"));
+        QCOMPARE(find("loginTagline")->property("text").toString(), QStringLiteral("Where do you stand?"));
+        QQuickItem *pride = findVisible("splitHeading");
+        QVERIFY(pride);
+        QCOMPARE(pride->property("text").toString(), QStringLiteral("Pride"));
+        QVERIFY(pride->mapToScene(QPointF(pride->width(), 0)).x() <= art->width());
+        QCOMPARE(pride->property("font").value<QFont>().pixelSize(), 88);
+        // The size step: a wide window makes both sides a step larger.
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(qRound(form->width()), 468);                                   // 360 * 1.3
+        QTRY_COMPARE(pride->property("font").value<QFont>().pixelSize(), 114);      // 88 * 1.3 = 114.4
+    }
+
+    void signInFitsTheNarrowestWindow()
+    {
+        server->responses[path("/device/identify")] = R"({"status":"new"})";
+        start();
+        window()->resize(1100, 700);
+        QTRY_VERIFY(findVisible("usernameField"));
+        click(find("keyBox"));
+        QTRY_VERIFY(findVisible("keyField"));
+        settle();
+        const qreal artRight = find("splitArt")->width();
+        for (const char *name : {"usernameField", "passwordField", "keyField", "keyBox", "loginButton"}) {
+            QQuickItem *item = find(name);
+            QVERIFY2(item, name);
+            QVERIFY2(item->mapToScene(QPointF(0, 0)).x() >= artRight, name);
+            QVERIFY2(item->mapToScene(QPointF(item->width(), 0)).x() <= window()->width(), name);
+        }
     }
 
     void signingOutReturnsToSignIn()
