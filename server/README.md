@@ -29,8 +29,9 @@ makes the `try:` block in `Caduceus.py` print "pride routes not loaded" and none
 
 ## The smoke test
 
-`prideSmoke.py` runs 18 steps against a real MySQL scratch database: timezone, seed, signup, tokens, catalog,
-program, today, log, crown, list, edit, records, accept, delete, hidden, own, stranger, signout.
+`prideSmoke.py` runs 23 steps against a real MySQL scratch database: timezone, seed, signup, tokens, catalog,
+program, today, log, crown, list, edit, records, accept, delete, hidden, own, ramp, rampStep, setDays, todayDays,
+dayGone, stranger, signout.
 
     cd /database/API && /database/venv/bin/python -m util.prideSmoke --database pride_smoke
 
@@ -74,7 +75,7 @@ typed by the owner on plutus.
    and `sudo mysql -e "GRANT ALL ON prideDB.* TO '<the API user>'@'<that host>'"`; the same for `pride_smoke`; then
    `sudo mysql pride_smoke < /tmp/pride-m4/schema.sql`.
 4. **Smoke test (Claude).** `cd /database/API && /database/venv/bin/python -m util.prideSmoke --database pride_smoke`,
-   every line PASS (18 steps). Then (owner) `sudo mysql -e "DROP DATABASE pride_smoke"`, pass or fail. A FAIL is
+   every line PASS (23 steps). Then (owner) `sudo mysql -e "DROP DATABASE pride_smoke"`, pass or fail. A FAIL is
    fixed on the branch, reviewed, recopied, and the scratch database made again.
 5. **Load the schema (owner).** `sudo mysql prideDB < /tmp/pride-m4/schema.sql`.
 6. **Admin config and pictures folder (owner).** Copy `prideAdminConfig.example.json` to
