@@ -1,5 +1,6 @@
 // The Programs service against a faked server: the list, the open program and routine, every write replacing the
 // open copy, Today with the app's own date, the starters, refusals, and something deleted elsewhere.
+#include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -153,6 +154,22 @@ private slots:
         const QJsonObject bare = lastBody("PUT", p("/programs/5/schedule"));
         QCOMPARE(bare.value("schedule").toString(), QStringLiteral("rotation"));
         QVERIFY(!bare.contains("days"));
+    }
+
+    void aScheduleSwitchTakesADaysArrayFromQml()
+    {
+        server->methodResponses["PUT " + p("/programs/5/schedule")] = program;
+        QSignalSpy saved(programs.get(), &Programs::saved);
+        QJSEngine engine;
+        QJSValue entry = engine.newObject();
+        entry.setProperty("weekday", 2);
+        entry.setProperty("routineId", 50);
+        QJSValue arr = engine.newArray(1);
+        arr.setProperty(0, entry);
+        programs->setSchedule(5, "days", QVariant::fromValue(arr));
+        QTRY_COMPARE(saved.size(), 1);
+        QCOMPARE(lastBody("PUT", p("/programs/5/schedule")).value("days").toArray(),
+                 QJsonArray({QJsonObject{{"weekday", 2}, {"routineId", 50}}}));
     }
 
     void aRampGoesAsSentAndANullRampClearsIt()

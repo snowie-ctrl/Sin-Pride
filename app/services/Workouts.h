@@ -88,6 +88,8 @@ signals:
 private:
     void setBusy(bool busy);
     // Asks for a draft; only the ask numbered `seq` may answer. A routineId in the answer becomes routineId().
+    // Resets for a new workout (clears editing and draft, supersedes pending asks); returns the draft ask's number.
+    int beginDraft(int routineId, bool loading);
     void fetchDraft(const QUrlQuery &query, int seq);
 
     Api &m_api;

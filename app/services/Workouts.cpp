@@ -35,7 +35,7 @@ void Workouts::loadRoutines()
     });
 }
 
-void Workouts::startNew(int routineId)
+int Workouts::beginDraft(int routineId, bool loading)
 {
     // A new log replaces whatever was open; only the latest draft asked for may answer.
     const int seq = ++m_draftSeq;
@@ -47,8 +47,14 @@ void Workouts::startNew(int routineId)
     m_routineId = routineId;
     m_draft.clear();
     m_draftError.clear();
-    m_draftLoading = routineId > 0;
+    m_draftLoading = loading;
     emit draftChanged();
+    return seq;
+}
+
+void Workouts::startNew(int routineId)
+{
+    const int seq = beginDraft(routineId, routineId > 0);
     if (routineId <= 0)
         return;
     QUrlQuery query;
@@ -58,17 +64,7 @@ void Workouts::startNew(int routineId)
 
 void Workouts::startForDate(const QString &date)
 {
-    const int seq = ++m_draftSeq;
-    ++m_openSeq;
-    m_editingId = 0;
-    m_editing.clear();
-    m_editingError.clear();
-    emit editingChanged();
-    m_routineId = 0;
-    m_draft.clear();
-    m_draftError.clear();
-    m_draftLoading = true;
-    emit draftChanged();
+    const int seq = beginDraft(0, true);
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("date"), date);
     fetchDraft(query, seq);
@@ -84,7 +80,7 @@ void Workouts::fetchDraft(const QUrlQuery &query, int seq)
         if (result.ok) {
             const QJsonValue data = result.object.value("data");
             m_draft = data.isObject() ? data.toObject().toVariantMap() : QVariantMap();
-            if (data.isObject())
+            if (data.isObject() && m_draft.contains("routineId"))
                 m_routineId = m_draft.value("routineId").toInt();
         } else {
             m_draftError = refusalOf(result);
