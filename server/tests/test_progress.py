@@ -95,3 +95,35 @@ def test_someoneElsesSuggestionIsNotFound(userClient, useDb):
     conn = useDb(fetchone=[None])
     assert userClient.post(f"{A}/suggestions/9/dismiss").status_code == 404
     assert conn.cur.executed[0][1] == (9, UID)
+
+
+def test_takingAShiftMovesEverySetAsTheyAreNow(userClient, useDb):
+    # The ramp was edited after the step-up was raised: the shift moves whatever the sets hold now.
+    conn = useDb(fetchone=[owned(ProposedWeight=None, ProposedShift=Decimal("5.00")), {"top": Decimal("180.00")}])
+    answer = userClient.post(f"{A}/suggestions/9/accept")
+    assert answer.status_code == 200
+    assert conn.cur.statements("UPDATE RoutineItemSets SET TargetWeight = TargetWeight + %s")[0][1] == (5.0, 500)
+    assert not conn.cur.statements("UPDATE RoutineItems")
+    assert answer.get_json()["data"]["suggestion"]["shift"] == 5.0
+
+
+def test_aShiftThatNoLongerFitsIsRefused(userClient, useDb):
+    conn = useDb(fetchone=[owned(ProposedWeight=None, ProposedShift=Decimal("5.00")), {"top": Decimal("1998.00")}])
+    answer = userClient.post(f"{A}/suggestions/9/accept")
+    assert answer.status_code == 400 and answer.get_json()["field"] == "shift"
+    assert not conn.cur.statements("UPDATE") and conn.commits == 0
+    conn = useDb(fetchone=[owned(ProposedWeight=None, ProposedShift=Decimal("5.00")), {"top": None}])
+    assert userClient.post(f"{A}/suggestions/9/accept").get_json()["field"] == "shift"   # no ramp left
+
+
+def test_takingARepsShiftRaisesEveryRange(userClient, useDb):
+    conn = useDb(fetchone=[owned(ProposedWeight=None, ProposedUnit=None, ProposedRepsShift=2), {"top": 12}])
+    userClient.post(f"{A}/suggestions/9/accept")
+    sql, params = conn.cur.statements("UPDATE RoutineItemSets SET RepsMin")[0]
+    assert "RepsMin = RepsMin + %s, RepsMax = RepsMax + %s" in sql and params == (2, 2, 500)
+
+
+def test_aRepsShiftPastAHundredIsRefused(userClient, useDb):
+    conn = useDb(fetchone=[owned(ProposedWeight=None, ProposedUnit=None, ProposedRepsShift=2), {"top": 99}])
+    assert userClient.post(f"{A}/suggestions/9/accept").get_json()["field"] == "shift"
+    assert not conn.cur.statements("UPDATE")

@@ -25,7 +25,8 @@ PROFILE = {"Units": "lb", "UpperIncrement": Decimal("5.00"), "LowerIncrement": D
 def suggestion(id=9, state="open", basedOn=69, weight="140.00", kind="increase"):
     return {"SuggestionID": id, "ItemID": 500, "Kind": kind, "ProposedWeight": Decimal(weight) if weight else None,
             "ProposedUnit": "lb" if weight else None, "ProposedRepsMin": None, "ProposedRepsMax": None,
-            "ProposedSeconds": None, "BasedOnWorkoutID": basedOn, "State": state}
+            "ProposedSeconds": None, "ProposedShift": None,
+            "ProposedRepsShift": None, "BasedOnWorkoutID": basedOn, "State": state}
 
 
 def test_rowsAreFlatAndInTimeOrder():
@@ -84,7 +85,7 @@ def test_recalculatingWritesWhatTheRulesSay():
     itemSql, itemParams = cur.executed[0]
     assert "p.UserID = %s AND i.ItemID IN (%s)" in itemSql and itemParams == (UID, 500)
     assert cur.statements("UPDATE Suggestions SET State = 'withdrawn'")[0][1] == (9,)
-    assert cur.statements("INSERT INTO Suggestions")[0][1] == (UID, 500, "increase", 140.0, "lb", None, None, None, 70)
+    assert cur.statements("INSERT INTO Suggestions")[0][1] == (UID, 500, "increase", 140.0, "lb", None, None, None, None, None, 70)
     assert "FOR UPDATE" in next(sql for sql, _ in cur.executed if sql.startswith("SELECT SuggestionID"))
 
 
@@ -121,3 +122,21 @@ def test_anItemShowsItsRamp():
     assert history.itemJson({**ITEM, "Ramp": None})["ramp"] is None
     ramp = [{"repsMin": 10, "repsMax": 12, "targetWeight": 135.0}]
     assert history.itemJson({**ITEM, "Ramp": ramp})["ramp"] == ramp
+
+
+def test_aSuggestionShowsItsShifts():
+    row = {**suggestion(weight=None), "ProposedShift": Decimal("5.00"), "ProposedRepsShift": None}
+    assert history.suggestionJson(row)["shift"] == 5.0 and history.suggestionJson(row)["repsShift"] is None
+    assert "ProposedShift, ProposedRepsShift" in history.SUGGESTION_QUERY
+
+
+def test_aRampsStepUpIsWrittenWithItsShift():
+    ramped = {**ITEM, "Sets": 2, "RepsMin": None, "RepsMax": None, "TargetWeight": None}
+    sets = [{"ItemID": 500, "SetNo": n, "RepsMin": lo, "RepsMax": hi, "TargetWeight": Decimal(str(w))}
+            for n, (lo, hi, w) in enumerate([(10, 12, 135), (8, 10, 155)], start=1)]
+    lifted = [{**logged(70, 1, weight=135, reps=12)}, {**logged(70, 2, weight=155, reps=10)}]
+    cur = FakeCursor(fetchone=[PROFILE], fetchall=[[ramped], sets, lifted, []])
+    history.recalculate(cur, UID, [500])
+    sql, params = cur.statements("INSERT INTO Suggestions")[0]
+    assert "ProposedShift, ProposedRepsShift" in sql
+    assert params == (UID, 500, "increase", None, "lb", None, None, None, 5.0, None, 70)

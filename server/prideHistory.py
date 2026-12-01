@@ -14,7 +14,8 @@ ITEM_QUERY = ("SELECT i.ItemID, i.RoutineID, i.ExerciseID, i.Sets, i.RepsMin, i.
               "i.TargetUnit, i.TargetSeconds, i.TargetDistance, i.DistanceUnit, i.RestSeconds, i.Note, e.Measure, "
               "e.Region, e.RemovedAt FROM RoutineItems i JOIN Exercises e ON e.ExerciseID = i.ExerciseID")
 SUGGESTION_QUERY = ("SELECT SuggestionID, ItemID, Kind, ProposedWeight, ProposedUnit, ProposedRepsMin, "
-                    "ProposedRepsMax, ProposedSeconds, BasedOnWorkoutID, State FROM Suggestions")
+                    "ProposedRepsMax, ProposedSeconds, ProposedShift, ProposedRepsShift, BasedOnWorkoutID, State "
+                    "FROM Suggestions")
 RAMP_QUERY = "SELECT ItemID, SetNo, RepsMin, RepsMax, TargetWeight FROM RoutineItemSets WHERE ItemID IN ({}) "              "ORDER BY ItemID, SetNo"
 PROFILE_DEFAULTS = {"Units": "lb", "UpperIncrement": 5, "LowerIncrement": 10}
 
@@ -54,6 +55,7 @@ def suggestionJson(row):
     return {"id": row["SuggestionID"], "itemId": row["ItemID"], "kind": row["Kind"],
             "weight": _decimal(row["ProposedWeight"]), "unit": row["ProposedUnit"],
             "repsMin": row["ProposedRepsMin"], "repsMax": row["ProposedRepsMax"], "seconds": row["ProposedSeconds"],
+            "shift": _decimal(row.get("ProposedShift")), "repsShift": row.get("ProposedRepsShift"),
             "basedOn": row["BasedOnWorkoutID"], "state": row["State"]}
 
 
@@ -197,6 +199,7 @@ def recalculate(cur, uid, itemIds):
             cur.execute("UPDATE Suggestions SET State = 'withdrawn' WHERE SuggestionID = %s", (suggestionId,))
         if create is not None:
             cur.execute("INSERT INTO Suggestions (UserID, ItemID, Kind, ProposedWeight, ProposedUnit, ProposedRepsMin, "
-                        "ProposedRepsMax, ProposedSeconds, BasedOnWorkoutID) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        "ProposedRepsMax, ProposedSeconds, ProposedShift, ProposedRepsShift, BasedOnWorkoutID) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                         (uid, item["ItemID"], create["kind"], create["weight"], create["unit"], create["repsMin"],
-                         create["repsMax"], create["seconds"], create["basedOn"]))
+                         create["repsMax"], create["seconds"], create["shift"], create["repsShift"], create["basedOn"]))

@@ -38,7 +38,7 @@ def test_savingAWorkoutWritesItAndAnswersTheResultCard(userClient, useDb):
         (700, 1, 0, 135.0), (700, 2, 0, 135.0), (700, 3, 0, 135.0)]
     # Every set at the top of the range at the target: the rules made a step-up based on this workout.
     assert conn.cur.statements("INSERT INTO Suggestions")[0][1] == (UID, 500, "increase", 140.0, "lb", None, None,
-                                                                   None, 70)
+                                                                   None, None, None, 70)
     data = answer.get_json()["data"]
     assert data["workout"]["id"] == 70 and data["workout"]["title"] == "Upper"
     assert data["workout"]["exercises"][0]["measure"] == "weight_reps"

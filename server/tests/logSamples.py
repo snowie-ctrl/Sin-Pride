@@ -37,6 +37,7 @@ def loggedRow(workoutId=70, setNo=1, weight=135, reps=12, day=DAY, itemId=500):
 def suggestionRow(id=9, basedOn=70, state="open", weight="140.00"):
     return {"SuggestionID": id, "ItemID": 500, "Kind": "increase", "ProposedWeight": Decimal(weight),
             "ProposedUnit": "lb", "ProposedRepsMin": None, "ProposedRepsMax": None, "ProposedSeconds": None,
+            "ProposedShift": None, "ProposedRepsShift": None,
             "BasedOnWorkoutID": basedOn, "State": state}
 
 

@@ -306,7 +306,7 @@ def closed():
 
 def ownedSuggestion(cur, uid, suggestionId):
     cur.execute("SELECT s.SuggestionID, s.ItemID, s.Kind, s.ProposedWeight, s.ProposedUnit, s.ProposedRepsMin, "
-                "s.ProposedRepsMax, s.ProposedSeconds, s.BasedOnWorkoutID, s.State, r.ProgramID FROM Suggestions s "
+                "s.ProposedRepsMax, s.ProposedSeconds, s.ProposedShift, s.ProposedRepsShift, s.BasedOnWorkoutID, s.State, r.ProgramID FROM Suggestions s "
                 "JOIN RoutineItems i ON i.ItemID = s.ItemID JOIN Routines r ON r.RoutineID = i.RoutineID "
                 "WHERE s.SuggestionID = %s AND s.UserID = %s FOR UPDATE", (suggestionId, uid))
     return cur.fetchone()
@@ -325,7 +325,23 @@ def acceptSuggestion(suggestionId):
             return closed()
         if found["Kind"] != "increase":
             return refuse(checks.Refusal("kind", "a stall is noted, not taken"))
-        if found["ProposedWeight"] is not None:
+        if found.get("ProposedShift") is not None:
+            shift = float(found["ProposedShift"])
+            cur.execute("SELECT MAX(TargetWeight) AS top FROM RoutineItemSets WHERE ItemID = %s", (found["ItemID"],))
+            top = cur.fetchone()["top"]
+            if top is None or float(top) + shift > checks.LIMITS["weight"]:
+                return refuse(checks.Refusal("shift", "the ramp has changed since; this step-up no longer fits it"))
+            cur.execute("UPDATE RoutineItemSets SET TargetWeight = TargetWeight + %s WHERE ItemID = %s",
+                        (shift, found["ItemID"]))
+        elif found.get("ProposedRepsShift") is not None:
+            more = found["ProposedRepsShift"]
+            cur.execute("SELECT MAX(RepsMax) AS top FROM RoutineItemSets WHERE ItemID = %s", (found["ItemID"],))
+            top = cur.fetchone()["top"]
+            if top is None or top + more > checks.LIMITS["reps"]:
+                return refuse(checks.Refusal("shift", "the ramp has changed since; this step-up no longer fits it"))
+            cur.execute("UPDATE RoutineItemSets SET RepsMin = RepsMin + %s, RepsMax = RepsMax + %s WHERE ItemID = %s",
+                        (more, more, found["ItemID"]))
+        elif found["ProposedWeight"] is not None:
             cur.execute("UPDATE RoutineItems SET TargetWeight = %s, TargetUnit = %s WHERE ItemID = %s",
                         (float(found["ProposedWeight"]), found["ProposedUnit"], found["ItemID"]))
         elif found["ProposedRepsMin"] is not None:
