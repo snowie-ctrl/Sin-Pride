@@ -240,6 +240,23 @@ def item(measure="weight_reps", region="upper", sets=3, low=8, high=12, weight=1
             "targetWeight": weight, "targetUnit": unit if weight is not None else None, "targetSeconds": seconds}
 
 
+def ramped(*sets, measure="weight_reps", region="upper", unit="lb"):
+    """A ramp item: sets are (repsMin, repsMax, weight) triples."""
+    ramp = [{"repsMin": lo, "repsMax": hi, "targetWeight": w} for lo, hi, w in sets]
+    weighed = ramp[0]["targetWeight"] is not None
+    return {"id": 500, "measure": measure, "region": region, "sets": len(ramp), "repsMin": None, "repsMax": None,
+            "targetWeight": None, "targetUnit": unit if weighed else None, "targetSeconds": None, "ramp": ramp}
+
+
+BENCH = ramped((10, 12, 135), (8, 10, 155), (6, 8, 175))
+
+
+def logged(*pairs, unit="lb", warmFirst=None):
+    """One workout's sets as (weight, reps); warmFirst puts a warm-up set before them."""
+    sets = [row(1, D1, 0, weight=warmFirst, reps=10, warmup=True)] if warmFirst else []
+    return sets + [row(1, D1, n, weight=w, reps=r, unit=unit) for n, (w, r) in enumerate(pairs, start=1)]
+
+
 @pytest.mark.parametrize("value,unit,want", [
     (140, "lb", 140), (137.5, "lb", 140), (137.4, "lb", 135), (62.5, "kg", 62.5), (63.7, "kg", 62.5),
     (63.8, "kg", 65),
@@ -334,7 +351,7 @@ def test_aQualifyingWorkoutMakesAStepUp():
     withdraw, create = rules.suggestionFor(item(), session(1, D1, SHORT) + session(2, D2, TOP), LB, [])
     assert withdraw == []
     assert create == {"kind": "increase", "basedOn": 2, "weight": 140.0, "unit": "lb", "repsMin": None,
-                      "repsMax": None, "seconds": None}
+                      "repsMax": None, "seconds": None, "shift": None, "repsShift": None}
 
 
 def test_theSameOpenStepUpIsKept():
@@ -411,6 +428,74 @@ def test_aStepUpReplacesAnOpenStall():
     withdraw, create = rules.suggestionFor(item(), flat(4) + session(5, date(2026, 10, 5), TOP), LB,
                                            [made("stall", 4, id=9)])
     assert withdraw == [9] and create["kind"] == "increase"
+
+
+# ---- Ramps (routine planning spec §1) ----
+
+def test_setTargetsOfAPlainItemRepeatsItsTargets():
+    assert rules.setTargets(item(sets=2)) == [{"repsMin": 8, "repsMax": 12, "weight": 135.0}] * 2
+
+
+def test_setTargetsOfARampAreItsSets():
+    assert rules.setTargets(BENCH) == [{"repsMin": 10, "repsMax": 12, "weight": 135},
+                                       {"repsMin": 8, "repsMax": 10, "weight": 155},
+                                       {"repsMin": 6, "repsMax": 8, "weight": 175}]
+
+
+@pytest.mark.parametrize("name,it,sets,profile,want", [
+    ("every set at its top: the whole ramp shifts", BENCH, logged((135, 12), (155, 10), (175, 8)), LB,
+     {"shift": 5.0, "unit": "lb"}),
+    ("heavier than planned still counts", BENCH, logged((140, 12), (155, 10), (180, 8)), LB,
+     {"shift": 5.0, "unit": "lb"}),
+    ("one set short of its own top", BENCH, logged((135, 12), (155, 9), (175, 8)), LB, None),
+    ("one set under its own weight", BENCH, logged((135, 12), (150, 10), (175, 8)), LB, None),
+    ("set n is the n-th working set: a warm-up before is not set 1", BENCH,
+     logged((135, 12), (155, 10), (175, 8), warmFirst=95), LB, {"shift": 5.0, "unit": "lb"}),
+    ("an extra working set is ignored", BENCH, logged((135, 12), (155, 10), (175, 8), (95, 3)), LB,
+     {"shift": 5.0, "unit": "lb"}),
+    ("fewer working sets than the ramp", BENCH, logged((135, 12), (155, 10)), LB, None),
+    ("lower uses the lower step", ramped((10, 12, 185), (8, 10, 205), region="lower"),
+     logged((185, 12), (205, 10)), LB, {"shift": 10.0, "unit": "lb"}),
+    ("kg ramp, kg increment", ramped((10, 12, 60), (8, 10, 70), unit="kg"),
+     logged((60, 12), (70, 10), unit="kg"), KG, {"shift": 2.5, "unit": "kg"}),
+    ("lb ramp, kg increment: 2.5 kg is 5.5 lb, rounded to 5", BENCH, logged((135, 12), (155, 10), (175, 8)), KG,
+     {"shift": 5.0, "unit": "lb"}),
+    ("kg ramp, lb increment: 5 lb is 2.27 kg, rounded to 2.5", ramped((10, 12, 60), unit="kg"),
+     logged((60, 12), unit="kg"), LB, {"shift": 2.5, "unit": "kg"}),
+    ("a tiny increment is still one step", BENCH, logged((135, 12), (155, 10), (175, 8)),
+     {**LB, "upperIncrement": 0.5}, {"shift": 5.0, "unit": "lb"}),
+    ("no set goes past 2,000", ramped((1, 5, 1990), (1, 5, 1998)), logged((1990, 5), (1998, 5)), LB, None),
+    ("a bodyweight ramp raises every range by 2", ramped((10, 12, None), (6, 8, None), measure="reps"),
+     [row(1, D1, 1, reps=12), row(1, D1, 2, reps=8)], LB, {"repsShift": 2}),
+    ("a bodyweight ramp never passes 100 reps", ramped((90, 99, None), (6, 8, None), measure="reps"),
+     [row(1, D1, 1, reps=99), row(1, D1, 2, reps=8)], LB, None),
+    ("a weighted reps ramp shifts its weights", ramped((8, 10, 20), (6, 8, 30), measure="reps"),
+     [row(1, D1, 1, weight=20, reps=10), row(1, D1, 2, weight=30, reps=8)], LB, {"shift": 5.0, "unit": "lb"}),
+])
+def test_aRampsStepUp(name, it, sets, profile, want):
+    assert rules.increase(it, sets, profile) == want, name
+
+
+def test_aRampsStepUpIsMadeKeptAndReplacedLikeAnyOther():
+    first = logged((135, 12), (155, 10), (175, 8))
+    withdraw, create = rules.suggestionFor(BENCH, first, LB, [])
+    assert withdraw == [] and create == {"kind": "increase", "basedOn": 1, "weight": None, "unit": "lb",
+                                         "repsMin": None, "repsMax": None, "seconds": None, "shift": 5.0,
+                                         "repsShift": None}
+    kept = [{**create, "id": 4, "state": "open"}]
+    assert rules.suggestionFor(BENCH, first, LB, kept) == ([], None)
+
+
+def test_aStallOnARampIsJudgedByItsBestSet():
+    def session(n, day, top):
+        return [row(n, day, 1, weight=135, reps=12), row(n, day, 2, weight=155, reps=10),
+                row(n, day, 3, weight=top, reps=8)]
+    # Session 1's top set (185 × 8) is the best; the three after it never beat it. The last misses set 2's top
+    # (155 × 9), so no step-up gets in first and the stall rule is what answers.
+    workouts = session(1, D1, 185) + session(2, D2, 175) + session(3, D3, 175) + \
+        [row(4, D4, 1, weight=135, reps=12), row(4, D4, 2, weight=155, reps=9), row(4, D4, 3, weight=175, reps=8)]
+    withdraw, create = rules.suggestionFor(BENCH, workouts, LB, [])
+    assert create["kind"] == "stall"
 
 
 def history(workouts, exercises=(12, 13, 14), seed=5):
