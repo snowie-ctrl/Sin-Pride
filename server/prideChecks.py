@@ -36,6 +36,9 @@ MEASURE_FIELDS = {
     "time": {"targetSeconds"},
     "distance_time": {"targetDistance", "distanceUnit", "targetSeconds"},
 }
+# Routine planning spec §1: which measures can go set by set, and §2: a program's two schedules.
+RAMP_MEASURES = ("weight_reps", "reps")
+SCHEDULES = ("rotation", "days")
 
 
 class Refusal(Exception):
@@ -77,6 +80,30 @@ def weekdays(value, field="days"):
     if not isinstance(value, list) or not all(_isInt(d) and 0 <= d <= 6 for d in value) or len(set(value)) != len(value):
         raise Refusal(field, f"{field} must list distinct weekdays from 0 (Monday) to 6 (Sunday)")
     return sorted(value)
+
+
+def schedule(value):
+    """A program's schedule (routine planning spec §2): in rotation, or on set days."""
+    if value not in SCHEDULES:
+        raise Refusal("schedule", "schedule must be rotation or days")
+    return value
+
+
+def dayAssignments(value, routineIds, field="days"):
+    """A set-days program's days (routine planning spec §2): {weekday, routineId} pairs, each weekday at most once,
+    each routine one of the program's. A weekday left out is a rest day. Sorted by weekday."""
+    if not isinstance(value, list) or not all(isinstance(d, dict) for d in value):
+        raise Refusal(field, f"{field} must list weekday and routine pairs")
+    seen, pairs = set(), []
+    for given in value:
+        weekday, routineId = given.get("weekday"), given.get("routineId")
+        if not _isInt(weekday) or not 0 <= weekday <= 6 or weekday in seen:
+            raise Refusal(field, f"{field} must list distinct weekdays from 0 (Monday) to 6 (Sunday)")
+        if not _isInt(routineId) or routineId not in routineIds:
+            raise Refusal(field, f"{field} must name routines of this program")
+        seen.add(weekday)
+        pairs.append((weekday, routineId))
+    return sorted(pairs)
 
 
 def idOf(value, field):
@@ -153,9 +180,61 @@ def itemDefaults(measure, goal, units):
     return values
 
 
+def _rampSet(value, n):
+    """One set of a ramp; a problem names "ramp" and says which set."""
+    if not isinstance(value, dict):
+        raise Refusal("ramp", f"set {n}: each set is an object")
+    low, high, weight = value.get("repsMin"), value.get("repsMax"), value.get("targetWeight")
+    if not _isInt(low) or not 1 <= low <= LIMITS["reps"]:
+        raise Refusal("ramp", f"set {n}: repsMin must be a whole number from 1 to {LIMITS['reps']}")
+    if not _isInt(high) or not 1 <= high <= LIMITS["reps"]:
+        raise Refusal("ramp", f"set {n}: repsMax must be a whole number from 1 to {LIMITS['reps']}")
+    if low > high:
+        raise Refusal("ramp", f"set {n}: repsMax must be at least repsMin")
+    if weight is not None and (not _isNumber(weight) or not 0 <= weight <= LIMITS["weight"]):
+        raise Refusal("ramp", f"set {n}: targetWeight must be from 0 to {LIMITS['weight']}")
+    return {"repsMin": low, "repsMax": high, "targetWeight": None if weight is None else round(float(weight), 2)}
+
+
+def _rampTargets(measure, values):
+    """A ramped item's targets (routine planning spec §1). The checks run in exactly this order, which
+    app/qml/logic/forms.mjs rampProblem repeats, so both name the same field first: the measure can ramp; 1–20 sets;
+    sets (when sent) is their count; no item-level repsMin, repsMax or targetWeight; each set in turn; weights on
+    every set or none (every set for weight × reps); the unit; rest; note."""
+    given = values["ramp"]
+    if measure not in RAMP_MEASURES:
+        raise Refusal("ramp", "only a weight × reps or reps exercise can go set by set")
+    if not isinstance(given, list) or not 1 <= len(given) <= LIMITS["sets"]:
+        raise Refusal("ramp", f"a ramp has 1 to {LIMITS['sets']} sets")
+    if values.get("sets") is not None and values.get("sets") != len(given):
+        raise Refusal("sets", "sets must match the ramp's sets")
+    for key in ("repsMin", "repsMax", "targetWeight"):
+        if values.get(key) is not None:
+            raise Refusal(key, f"{key} is set per set in a ramp")
+    sets = [_rampSet(v, n) for n, v in enumerate(given, start=1)]
+    weighed = [s["targetWeight"] is not None for s in sets]
+    if measure == "weight_reps" and not all(weighed):
+        raise Refusal("ramp", "every set of a weight × reps ramp has a weight")
+    if any(weighed) and not all(weighed):
+        raise Refusal("ramp", "every set has a weight, or none does")
+    unit = values.get("targetUnit")
+    if weighed[0] and unit not in UNITS:
+        raise Refusal("targetUnit", "a ramp with weights needs its unit, lb or kg")
+    if not weighed[0] and unit is not None:
+        raise Refusal("targetUnit", "a unit needs weights on the sets")
+    clean = dict.fromkeys(TARGET_FIELDS)
+    clean.update(ramp=sets, sets=len(sets), targetUnit=unit)
+    if values.get("restSeconds") is not None:
+        clean["restSeconds"] = _intIn(values["restSeconds"], "restSeconds", 0, LIMITS["rest"])
+    clean["note"] = note(values.get("note"))
+    return clean
+
+
 def itemTargets(measure, values):
     """Every target field of a routine item, checked for its exercise's measure; absent ones are None. A field the
-    measure doesn't take must be absent or null (spec §4)."""
+    measure doesn't take must be absent or null (spec §4). A "ramp" (routine planning spec §1) carries the reps and
+    weights set by set: then sets is its length and the item's own repsMin, repsMax and targetWeight stay None. The
+    result always has "ramp": the cleaned sets, or None for a plain item."""
     if measure not in MEASURE_FIELDS:
         raise Refusal("measure", "the exercise's measure is not one Pride knows")
     own = MEASURE_FIELDS[measure]
@@ -163,7 +242,10 @@ def itemTargets(measure, values):
     for key in TARGET_FIELDS:
         if key not in own and key not in ("sets", "restSeconds", "note") and get[key] is not None:
             raise Refusal(key, f"{key} is not a target for this exercise")
+    if values.get("ramp") is not None:
+        return _rampTargets(measure, values)
     clean = dict.fromkeys(TARGET_FIELDS)
+    clean["ramp"] = None
     clean["sets"] = _intIn(get["sets"], "sets", 1, LIMITS["sets"])
     if get["restSeconds"] is not None:
         clean["restSeconds"] = _intIn(get["restSeconds"], "restSeconds", 0, LIMITS["rest"])
