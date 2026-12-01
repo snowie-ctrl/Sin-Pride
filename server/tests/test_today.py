@@ -66,7 +66,7 @@ def test_eachItemCarriesLastTimeAndItsOpenSuggestion(userClient, useDb):
     logged = [loggedRow(69, n, itemId=500) for n in (1, 2, 3)]
     useDb(fetchone=[PROFILE, ACTIVE, {"RoutineID": 50}],
           fetchall=[ROUTINES, DONE_MONDAY, logged, [{"ExerciseID": 12, "Measure": "weight_reps"}], MWF,
-                    [LOWER_ITEM], [suggestionRow(basedOn=69)]])
+                    [LOWER_ITEM], [], [suggestionRow(basedOn=69)]])
     item = userClient.get(f"{A}/today?date={WED}").get_json()["data"]["nextUp"]["items"][0]
     assert item["measure"] == "weight_reps"
     assert item["last"]["workoutId"] == 69 and [s["reps"] for s in item["last"]["sets"]] == [12, 12, 12]

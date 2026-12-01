@@ -289,7 +289,7 @@ def programJson(cur, row):
     routines = [{"id": r["RoutineID"], "title": r["Title"], "items": []} for r in cur.fetchall()]
     cur.execute(ITEMS_OF_PROGRAM, (programId,))
     byRoutine = {r["id"]: r for r in routines}
-    for item in cur.fetchall():
+    for item in history.attachRamps(cur, cur.fetchall()):
         if item["RoutineID"] in byRoutine:
             byRoutine[item["RoutineID"]]["items"].append(itemJson(item))
     return {"id": programId, "title": row["Title"], "active": bool(row["IsActive"]), "starterKey": row["StarterKey"],
@@ -406,11 +406,19 @@ def duplicateProgram(programId):
         for index, routine in enumerate(cur.fetchall()):
             cur.execute("INSERT INTO Routines (ProgramID, Title, OrderIndex) VALUES (%s, %s, %s)",
                         (copyId, routine["Title"], index))
+            newRoutineId = cur.lastrowid
             cur.execute("INSERT INTO RoutineItems (RoutineID, ExerciseID, OrderIndex, Sets, RepsMin, RepsMax, "
                         "TargetWeight, TargetUnit, TargetSeconds, TargetDistance, DistanceUnit, RestSeconds, Note) "
                         "SELECT %s, ExerciseID, OrderIndex, Sets, RepsMin, RepsMax, TargetWeight, TargetUnit, "
                         "TargetSeconds, TargetDistance, DistanceUnit, RestSeconds, Note FROM RoutineItems "
-                        "WHERE RoutineID = %s", (cur.lastrowid, routine["RoutineID"]))
+                        "WHERE RoutineID = %s", (newRoutineId, routine["RoutineID"]))
+            # Each copied item finds its original by place and exercise: a routine's items never share an OrderIndex
+            # (an add takes the next one, a reorder writes 0…n-1), so the ramps go across one to one.
+            cur.execute("INSERT INTO RoutineItemSets (ItemID, SetNo, RepsMin, RepsMax, TargetWeight) "
+                        "SELECT n.ItemID, s.SetNo, s.RepsMin, s.RepsMax, s.TargetWeight FROM RoutineItemSets s "
+                        "JOIN RoutineItems o ON o.ItemID = s.ItemID JOIN RoutineItems n ON n.RoutineID = %s "
+                        "AND n.OrderIndex = o.OrderIndex AND n.ExerciseID = o.ExerciseID WHERE o.RoutineID = %s",
+                        (newRoutineId, routine["RoutineID"]))
         return answerProgram(conn, cur, uid, copyId)
 
 
@@ -464,7 +472,10 @@ def ownedRoutine(cur, uid, routineId):
 
 
 def ownedItem(cur, uid, itemId):
-    cur.execute("SELECT i.ItemID, i.RoutineID, r.ProgramID, e.Measure FROM RoutineItems i "
+    """The item when it is the person's, with its measure, its unit and how many ramp sets it has (RampSets, 0 for a
+    plain item), so an edit can tell whether it changes what an open step-up was worked out for."""
+    cur.execute("SELECT i.ItemID, i.RoutineID, i.TargetUnit, r.ProgramID, e.Measure, "
+                "(SELECT COUNT(*) FROM RoutineItemSets s WHERE s.ItemID = i.ItemID) AS RampSets FROM RoutineItems i "
                 "JOIN Routines r ON r.RoutineID = i.RoutineID JOIN Programs p ON p.ProgramID = r.ProgramID "
                 "JOIN Exercises e ON e.ExerciseID = i.ExerciseID WHERE i.ItemID = %s AND p.UserID = %s FOR UPDATE",
                 (itemId, uid))
@@ -558,6 +569,14 @@ def itemValues(targets):
     return tuple(targets[k] for k in checks.TARGET_FIELDS)
 
 
+def writeRamp(cur, itemId, ramp):
+    """Replaces the item's ramp sets with `ramp` (routine planning spec §1); None leaves it a plain item with none."""
+    cur.execute("DELETE FROM RoutineItemSets WHERE ItemID = %s", (itemId,))
+    for number, s in enumerate(ramp or [], start=1):
+        cur.execute("INSERT INTO RoutineItemSets (ItemID, SetNo, RepsMin, RepsMax, TargetWeight) "
+                    "VALUES (%s, %s, %s, %s, %s)", (itemId, number, s["repsMin"], s["repsMax"], s["targetWeight"]))
+
+
 @prideUserBP.route("/routine-items", methods=["POST"])
 def addItem():
     uid = session.requestUID()
@@ -579,11 +598,12 @@ def addItem():
         if counted["n"] >= checks.LIMITS["items"]:
             return overLimit("item", f"at most {checks.LIMITS['items']} exercises in a routine")
         profile = profileRow(cur, uid)
-        given = {k: data[k] for k in checks.TARGET_FIELDS if k in data}
+        given = {k: data[k] for k in (*checks.TARGET_FIELDS, "ramp") if k in data}
+        defaults = checks.itemDefaults(exercise["Measure"], profile["Goal"], profile["Units"])
+        if given.get("ramp") is not None:
+            defaults.update(sets=None, repsMin=None, repsMax=None)    # a ramp brings its own
         try:
-            targets = checks.itemTargets(exercise["Measure"],
-                                         {**checks.itemDefaults(exercise["Measure"], profile["Goal"], profile["Units"]),
-                                          **given})
+            targets = checks.itemTargets(exercise["Measure"], {**defaults, **given})
         except checks.Refusal as refusal:
             return refuse(refusal)
         nextIndex = 0 if counted["top"] is None else counted["top"] + 1
@@ -591,6 +611,8 @@ def addItem():
                     f"{', '.join(ITEM_COLUMNS[k] for k in checks.TARGET_FIELDS)}) "
                     f"VALUES ({', '.join(['%s'] * (3 + len(checks.TARGET_FIELDS)))})",
                     (routineId, exerciseId, nextIndex, *itemValues(targets)))
+        if targets["ramp"]:
+            writeRamp(cur, cur.lastrowid, targets["ramp"])
         touch(cur, routine["ProgramID"])
         return answerProgram(conn, cur, uid, routine["ProgramID"])
 
@@ -609,6 +631,14 @@ def editItem(itemId):
             return refuse(refusal)
         cur.execute(f"UPDATE RoutineItems SET {', '.join(f'{ITEM_COLUMNS[k]} = %s' for k in checks.TARGET_FIELDS)} "
                     "WHERE ItemID = %s", (*itemValues(targets), itemId))
+        writeRamp(cur, itemId, targets["ramp"])
+        wasRamp, isRamp = bool(item.get("RampSets")), targets["ramp"] is not None
+        if wasRamp != isRamp or (isRamp and item.get("TargetUnit") != targets["targetUnit"]):
+            # An open step-up was worked out for the item as it was (routine planning spec §1): it goes, and the item
+            # is judged again as it is now.
+            cur.execute("UPDATE Suggestions SET State = 'withdrawn' WHERE ItemID = %s AND State = 'open' "
+                        "AND Kind = 'increase'", (itemId,))
+            history.recalculate(cur, uid, [itemId])
         touch(cur, item["ProgramID"])
         return answerProgram(conn, cur, uid, item["ProgramID"])
 

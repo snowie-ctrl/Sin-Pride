@@ -28,7 +28,7 @@ def test_theyNeedASession(anonUserClient):
 def test_savingAWorkoutWritesItAndAnswersTheResultCard(userClient, useDb):
     one, all_ = answered(raised=[suggestionRow()])
     conn = useDb(fetchone=[LOCK, None, {"RoutineID": 50, "ProgramID": 5}, PROFILE] + one,
-                 fetchall=[MEASURES, [{"ItemID": 500, "ExerciseID": 12}], [ITEM], TOP, []] + all_,
+                 fetchall=[MEASURES, [{"ItemID": 500, "ExerciseID": 12}], [ITEM], [], TOP, []] + all_,
                  lastrowids={"Workouts": [70], "WorkoutExercises": [700]})
     answer = userClient.post(f"{A}/workouts", json=body())
     assert answer.status_code == 200
@@ -116,7 +116,7 @@ def test_anItemOfAnotherExerciseIsDropped(userClient, useDb):
 def test_editingReplacesTheExercisesAndRecalculatesOldAndNewItems(userClient, useDb):
     one, all_ = answered()
     conn = useDb(fetchone=[LOCK, {"WorkoutID": 70}, PROFILE] + one,
-                 fetchall=[[{"ItemID": 501}], MEASURES, [{"ItemID": 500, "ExerciseID": 12}], [ITEM], TOP, []] + all_,
+                 fetchall=[[{"ItemID": 501}], MEASURES, [{"ItemID": 500, "ExerciseID": 12}], [ITEM], [], TOP, []] + all_,
                  lastrowids={"WorkoutExercises": [700]})
     edited = body(clientId=None, performedOn="2026-11-15", routineId=51, note="felt strong")
     assert userClient.put(f"{A}/workouts/70", json=edited).status_code == 200
@@ -136,7 +136,7 @@ def test_editingSomeoneElsesWorkoutIsNotFound(userClient, useDb):
 def test_deletingTheWorkoutBehindAStepUpWithdrawsIt(userClient, useDb):
     # Review focus 4. The real database sets BasedOnWorkoutID to NULL on delete; nothing is logged for the item now.
     conn = useDb(fetchone=[LOCK, {"WorkoutID": 70}, PROFILE, ACTIVE, None],
-                 fetchall=[[{"ItemID": 500}], [ITEM], [], [suggestionRow(basedOn=None)], ROUTINES])
+                 fetchall=[[{"ItemID": 500}], [ITEM], [], [], [suggestionRow(basedOn=None)], ROUTINES])
     answer = userClient.delete(f"{A}/workouts/70")
     assert answer.status_code == 200
     assert conn.cur.statements("DELETE FROM Workouts")[0][1] == (70, UID)
@@ -180,7 +180,7 @@ def test_theRoutinesMenuPutsTheActiveProgramFirst(userClient, useDb):
 
 def test_theDraftFillsFromLastTimeAndTheOpenSuggestion(userClient, useDb):
     useDb(fetchone=[{"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
-          fetchall=[[ITEM], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
+          fetchall=[[ITEM], [], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
     data = userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]
     assert data["routineId"] == 50 and data["title"] == "Upper" and data["programId"] == 5
     item = data["items"][0]
@@ -198,20 +198,20 @@ def test_theDraftNeedsTheRoutineAndOnlyTheirs(userClient, useDb):
 def test_aHiddenExerciseIsLeftOutOfTheDraftAndCounted(userClient, useDb):
     hidden = {**ITEM, "ItemID": 501, "ExerciseID": 13, "RemovedAt": datetime(2026, 11, 20, 9, 0)}
     useDb(fetchone=[{"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
-          fetchall=[[ITEM, hidden], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
+          fetchall=[[ITEM, hidden], [], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
     data = userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]
     assert [i["id"] for i in data["items"]] == [500] and data["leftOut"] == 1
 
 
 def test_aDraftWithNothingHiddenLeavesNothingOut(userClient, useDb):
     useDb(fetchone=[{"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
-          fetchall=[[ITEM], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
+          fetchall=[[ITEM], [], [suggestionRow()], [loggedRow(69, n) for n in (1, 2, 3)]])
     assert userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]["leftOut"] == 0
 
 
 def test_aRoutineOfOnlyHiddenExercisesHasAnEmptyDraft(userClient, useDb):
     conn = useDb(fetchone=[{"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
-                 fetchall=[[{**ITEM, "RemovedAt": datetime(2026, 11, 20, 9, 0)}]])
+                 fetchall=[[{**ITEM, "RemovedAt": datetime(2026, 11, 20, 9, 0)}], []])
     data = userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]
     assert data["items"] == [] and data["leftOut"] == 1
-    assert len(conn.cur.executed) == 2
+    assert len(conn.cur.executed) == 3        # the routine, its items, their ramps: nothing more is read

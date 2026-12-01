@@ -10,6 +10,7 @@ ITEM = {"ItemID": 500, "RoutineID": 50, "ExerciseID": 12, "Sets": 3, "RepsMin": 
         "TargetWeight": Decimal("135.00"), "TargetUnit": "lb", "TargetSeconds": None, "TargetDistance": None,
         "DistanceUnit": None, "RestSeconds": 90, "Note": None}
 ITEMS = [ITEM]
+SETS = []                       # RoutineItemSets rows for ITEMS: none, so ITEM is a plain item
 ROWS = [{"ProgramID": 5, "Title": "Upper/Lower", "IsActive": 1, "StarterKey": "upperLower",
          "UpdatedAt": datetime(2026, 11, 15, 9, 0), "RoutineCount": 2},
         {"ProgramID": 6, "Title": "Mine", "IsActive": 0, "StarterKey": None,
@@ -19,5 +20,5 @@ LOCK = {"UserID": 7}
 
 
 def whole():
-    """The three reads programJson makes after the program's row."""
-    return [DAYS, ROUTINES, ITEMS]
+    """The four reads programJson makes after the program's row: days, routines, items, the items' ramp sets."""
+    return [DAYS, ROUTINES, ITEMS, SETS]

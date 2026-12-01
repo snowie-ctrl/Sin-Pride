@@ -8,7 +8,7 @@ WHOLE = {"id": 5, "title": "Upper/Lower", "active": True, "starterKey": "upperLo
          "routines": [{"id": 50, "title": "Upper", "items": [
              {"id": 500, "exerciseId": 12, "sets": 3, "repsMin": 8, "repsMax": 12, "targetWeight": 135.0,
               "targetUnit": "lb", "targetSeconds": None, "targetDistance": None, "distanceUnit": None,
-              "restSeconds": 90, "note": None}]},
+              "restSeconds": 90, "note": None, "ramp": None}]},
                       {"id": 51, "title": "Lower", "items": []}]}
 
 
@@ -33,7 +33,7 @@ def test_aProgramComesWhole(userClient, useDb):
     conn = useDb(fetchone=[PROGRAM], fetchall=whole())
     assert userClient.get(f"{A}/programs/5").get_json()["data"] == WHOLE
     assert conn.cur.executed[0][1] == (5, UID)
-    assert conn.cur.executed[-1][0].endswith("ORDER BY r.OrderIndex, r.RoutineID, i.OrderIndex, i.ItemID")
+    assert conn.cur.executed[-2][0].endswith("ORDER BY r.OrderIndex, r.RoutineID, i.OrderIndex, i.ItemID")
 
 
 def test_someoneElsesProgramIs404(userClient, useDb):
@@ -81,6 +81,9 @@ def test_duplicatingCopiesDaysRoutinesAndItemsInactive(userClient, useDb):
     assert conn.cur.statements("INSERT INTO ProgramDays")[0][1] == (6, 5)
     assert [p for _, p in conn.cur.statements("INSERT INTO Routines")] == [(6, "Upper", 0), (6, "Lower", 1)]
     assert [p for _, p in conn.cur.statements("INSERT INTO RoutineItems")] == [(60, 50), (61, 51)]
+    copied = conn.cur.statements("INSERT INTO RoutineItemSets")
+    assert [p for _, p in copied] == [(60, 50), (61, 51)]
+    assert "n.OrderIndex = o.OrderIndex AND n.ExerciseID = o.ExerciseID" in copied[0][0]
 
 
 def test_aDuplicatesTitleIsCutTo60(userClient, useDb):

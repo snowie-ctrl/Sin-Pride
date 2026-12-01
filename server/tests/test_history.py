@@ -67,7 +67,7 @@ def test_theRotationFollowsTheLatestWorkoutInTheActiveProgram():
 
 
 def test_aDraftItemCarriesItsMeasureLastTimeAndSuggestion():
-    cur = FakeCursor(fetchall=[[ITEM], [suggestion()], [logged(69, n) for n in (1, 2, 3)]])
+    cur = FakeCursor(fetchall=[[ITEM], [], [suggestion()], [logged(69, n) for n in (1, 2, 3)]])
     items, leftOut = history.draftItems(cur, UID, 50)
     assert leftOut == 0
     assert items[0]["id"] == 500 and items[0]["measure"] == "weight_reps" and items[0]["targetWeight"] == 135.0
@@ -79,7 +79,7 @@ def test_aDraftItemCarriesItsMeasureLastTimeAndSuggestion():
 def test_recalculatingWritesWhatTheRulesSay():
     # The item's latest workout (70) topped every set at the target: a step-up based on 70 replaces the one on 69.
     cur = FakeCursor(fetchone=[PROFILE],
-                     fetchall=[[ITEM], [logged(70, n) for n in (1, 2, 3)], [suggestion(9, basedOn=69)]])
+                     fetchall=[[ITEM], [], [logged(70, n) for n in (1, 2, 3)], [suggestion(9, basedOn=69)]])
     history.recalculate(cur, UID, [500, None, 500])
     itemSql, itemParams = cur.executed[0]
     assert "p.UserID = %s AND i.ItemID IN (%s)" in itemSql and itemParams == (UID, 500)
@@ -100,3 +100,24 @@ def test_recalculatingNothingAsksNothing():
 def test_unitsDefaultToPounds():
     assert history.unitsOf(FakeCursor(fetchone=[{"Units": "kg"}]), UID) == "kg"
     assert history.unitsOf(FakeCursor(fetchone=[None]), UID) == "lb"
+
+
+def test_attachRampsAsksOnceAndLeavesTheRowsAlone():
+    rows = [dict(ITEM), {**ITEM, "ItemID": 501}]
+    cur = FakeCursor(fetchall=[[{"ItemID": 501, "SetNo": 1, "RepsMin": 10, "RepsMax": 12,
+                                 "TargetWeight": Decimal("135.00")}]])
+    found = history.attachRamps(cur, rows)
+    assert [r["Ramp"] for r in found] == [None, [{"repsMin": 10, "repsMax": 12, "targetWeight": 135.0}]]
+    assert "Ramp" not in rows[0]                       # new dicts: queued sample rows are never changed
+    assert cur.executed[0][1] == (500, 501)
+
+
+def test_attachRampsAsksNothingForNoRows():
+    cur = FakeCursor()
+    assert history.attachRamps(cur, []) == [] and cur.executed == []
+
+
+def test_anItemShowsItsRamp():
+    assert history.itemJson({**ITEM, "Ramp": None})["ramp"] is None
+    ramp = [{"repsMin": 10, "repsMax": 12, "targetWeight": 135.0}]
+    assert history.itemJson({**ITEM, "Ramp": ramp})["ramp"] == ramp
