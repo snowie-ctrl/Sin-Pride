@@ -2028,6 +2028,142 @@ private slots:
         QTRY_COMPARE(preferences->property("accentColor").value<QColor>(), QColor("#8E5CF5"));
     }
 
+    void settingsCardsSitTwoAcrossOnTheLaptopAndThreeOnTheWideScreen()
+    {
+        startSignedIn();
+        window()->resize(1280, 800);
+        nav->navigateTo("settings-page");
+        QTRY_VERIFY(findVisible("settingsTraining"));
+        QTRY_VERIFY(profile->loaded());
+        settle();
+        const auto at = [](QQuickItem *item) { return item->mapToScene(QPointF(0, 0)); };
+        QQuickItem *training = find("settingsTraining");
+        QQuickItem *equipment = find("settingsEquipment");
+        QQuickItem *account = find("settingsAccount");
+        QQuickItem *look = find("settingsLook");
+        QVERIFY(training && equipment && account && look);
+        // Two across: Training and Look on the left, equipment and Account on the right.
+        QCOMPARE(at(equipment).y(), at(training).y());
+        QVERIFY(at(equipment).x() > at(training).x() + training->width());
+        QCOMPARE(at(account).x(), at(equipment).x());
+        QVERIFY(at(account).y() >= at(equipment).y() + equipment->height());
+        QCOMPARE(at(look).x(), at(training).x());
+        QVERIFY(at(look).y() >= at(training).y() + training->height());
+        QVERIFY(at(equipment).x() + equipment->width() <= window()->width());
+        // Three across on a wide window: Account joins the first row, Look sits under it.
+        window()->resize(2560, 1440);
+        QTRY_COMPARE(at(account).y(), at(training).y());
+        QVERIFY(at(account).x() > at(equipment).x() + equipment->width());
+        QCOMPARE(at(look).x(), at(account).x());
+        QVERIFY(at(look).y() >= at(account).y() + account->height());
+        QVERIFY(at(account).x() + account->width() <= window()->width());
+        // And back to two when the window narrows again.
+        window()->resize(1280, 800);
+        QTRY_COMPARE(at(account).x(), at(equipment).x());
+    }
+
+    void settingsFitsTheNarrowestWindow()
+    {
+        startSignedIn();
+        window()->resize(1100, 700);
+        nav->navigateTo("settings-page");
+        QTRY_VERIFY(profile->loaded());
+        QTRY_VERIFY(findVisible("goal-general"));
+        settle();
+        for (const char *name : {"settingsTraining", "settingsEquipment", "settingsAccount", "settingsLook"}) {
+            QQuickItem *card = find(name);
+            QVERIFY2(card, name);
+            QVERIFY2(card->mapToScene(QPointF(card->width(), 0)).x() <= window()->width(), name);
+        }
+        // Every control of the Training card stays inside it: nothing runs off its right edge.
+        QQuickItem *training = find("settingsTraining");
+        const qreal left = training->mapToScene(QPointF(0, 0)).x();
+        const qreal right = training->mapToScene(QPointF(training->width(), 0)).x();
+        for (const char *name : {"units-kg", "goal-general", "days-6", "weekStart-sun", "lowerIncrementField",
+                                 "replayIntro"}) {
+            QQuickItem *control = find(name);
+            QVERIFY2(control, name);
+            QVERIFY2(control->mapToScene(QPointF(0, 0)).x() >= left, name);
+            QVERIFY2(control->mapToScene(QPointF(control->width(), 0)).x() <= right, name);
+        }
+    }
+
+    void everyPieceOfEquipmentIsASwitchInTwoColumnsAndAllAreOn()
+    {
+        // The server gives every account all of it now (facelift spec §4); the page just shows the profile.
+        server->responses[path("/profile")] = profileJson("done",
+            R"(["barbell","dumbbell","kettlebell","machine","cable","bands","bodyweight","bench","pull-up bar","other"])");
+        startSignedIn();
+        nav->navigateTo("settings-page");
+        QTRY_VERIFY(findVisible("equipment-barbell"));
+        settle();
+        for (const char *word : {"barbell", "dumbbell", "kettlebell", "machine", "cable", "bands", "bodyweight", "bench",
+                                 "pull-up bar", "other"}) {
+            QQuickItem *row = find(QStringLiteral("equipment-") + QLatin1String(word));
+            QVERIFY2(row && row->isVisible(), word);
+            QVERIFY2(row->property("chosen").toBool(), word);
+        }
+        QVERIFY(findVisible("equipmentAllOn"));
+        QCOMPARE(find("equipmentAllOn")->property("text").toString(),
+                 QStringLiteral("Everything is on until you turn off what you don't have."));
+        // Two columns: barbell and dumbbell share a row; kettlebell starts the next one under barbell.
+        const auto at = [this](const char *name) { return find(name)->mapToScene(QPointF(0, 0)); };
+        QCOMPARE(at("equipment-dumbbell").y(), at("equipment-barbell").y());
+        QVERIFY(at("equipment-dumbbell").x() > at("equipment-barbell").x());
+        QCOMPARE(at("equipment-kettlebell").x(), at("equipment-barbell").x());
+        QVERIFY(at("equipment-kettlebell").y() > at("equipment-barbell").y());
+        // Turning one off sends the whole list without it, in the server's order.
+        click(find("equipment-machine"));
+        QTRY_COMPARE(requestsTo("PUT", "/profile").size(), 1);
+        QCOMPARE(lastBodyTo("PUT", "/profile").value("equipment").toArray(),
+                 QJsonArray({"barbell", "dumbbell", "kettlebell", "cable", "bands", "bodyweight", "bench",
+                             "pull-up bar", "other"}));
+    }
+
+    void thisDeviceReadsThisDeviceWithItsShortIdBeneath()
+    {
+        server->responses[path("/devices")] = R"({"status":"ok","data":[
+ {"id":"f00dfeedf00dfeed","label":"f00dfeed","current":true,"lastSignIn":"2026-11-05T08:00:00Z"},
+ {"id":"0a1b2c3d4e5f6071","label":"0a1b2c3d","current":false,"lastSignIn":null}]})";
+        startSignedIn();
+        nav->navigateTo("settings-page");
+        QTRY_COMPARE(countVisible("deviceRow"), 2);
+        settle();
+        QList<QQuickItem *> rows;
+        QList<QQuickItem *> pending{window()->contentItem()};
+        while (!pending.isEmpty()) {
+            QQuickItem *item = pending.takeFirst();
+            if (item->objectName() == QLatin1String("deviceRow") && item->isVisible())
+                rows << item;
+            pending += item->childItems();
+        }
+        QCOMPARE(rows.size(), 2);
+        QQuickItem *hereName = findIn(rows[0], "deviceName");
+        QQuickItem *hereDetail = findIn(rows[0], "deviceDetail");
+        QVERIFY(hereName && hereDetail);
+        QCOMPARE(hereName->property("text").toString(), QStringLiteral("This device"));
+        QCOMPARE(hereDetail->property("text").toString(), QStringLiteral("f00dfeed"));
+        QVERIFY(hereDetail->mapToScene(QPointF(0, 0)).y() > hereName->mapToScene(QPointF(0, 0)).y());
+        QVERIFY(!findIn(rows[0], "removeDevice"));
+        QCOMPARE(findIn(rows[1], "deviceName")->property("text").toString(), QStringLiteral("0a1b2c3d"));
+        QCOMPARE(findIn(rows[1], "deviceDetail")->property("text").toString(), QStringLiteral("Not signed in recently"));
+        QQuickItem *signOut = findIn(rows[1], "removeDevice");
+        QVERIFY(signOut);
+        QVERIFY(signOut->property("danger").toBool());
+    }
+
+    void showTheIntroductionAgainOpensTheReplay()
+    {
+        startSignedIn();
+        nav->navigateTo("settings-page");
+        QTRY_VERIFY(findVisible("replayIntro"));
+        QTRY_VERIFY(profile->loaded());
+        settle();
+        click(find("replayIntro"));
+        QTRY_VERIFY(findVisible("introPage"));
+        QCOMPARE(nav->currentPage(), QStringLiteral("intro-page"));
+    }
+
     // ---- The Intro ----
 
     void aPendingIntroShowsAfterSignIn()
