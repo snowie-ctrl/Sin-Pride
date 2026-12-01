@@ -801,7 +801,7 @@ private slots:
         QVERIFY(nameBox.bottom() <= target->mapToScene(QPointF(0, 0)).y());
     }
 
-    void aTodayPictureIs220WideAndThePlaceholderFillsIt()
+    void todayPictureAndPlaceholderFill()
     {
         // Kettlebell Halo (id 5) has no pictures.
         server->responses[path("/today")] = todayJson(R"([{"id":512,"exerciseId":5,"sets":3,"repsMin":8,"repsMax":12,

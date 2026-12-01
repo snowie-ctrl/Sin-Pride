@@ -56,12 +56,14 @@ are environment variables (`grab.ps1` has a switch for each):
 
 ## Screenshots
 
-    powershell -File app/tests/stub/grab.ps1 -Out catalog.png -Fixture
+    powershell -File app/tests/stub/grab.ps1 -Out catalog.png -Fixture -Size 1280x800
     powershell -File app/tests/stub/grab.ps1 -Out exercise.png -Fixture -Exercise 1
-    powershell -File app/tests/stub/grab.ps1 -Out today.png -Seed -Page today-page
+    powershell -File app/tests/stub/grab.ps1 -Out today.png -Seed -Page today-page -Size 1280x800
     powershell -File app/tests/stub/grab.ps1 -Out routine.png -Seed -Page routine-page -Program 1013 -Routine 1014
-    powershell -File app/tests/stub/grab.ps1 -Out progress.png -Seed -Page progress-page
-    powershell -File app/tests/stub/grab.ps1 -Out intro.png -Intro
+    powershell -File app/tests/stub/grab.ps1 -Out progress.png -Seed -Page progress-page -Size 2560x1440
+    powershell -File app/tests/stub/grab.ps1 -Out intro.png -Intro -Size 2560x1440
+
+Every page is checked at both sizes: the owner's laptop and a maximised 27-inch screen (facelift spec §6).
 
 The app's own hooks behind these are `PRIDE_START_PAGE`, `PRIDE_START_EXERCISE`, `PRIDE_START_PROGRAM` and
 `PRIDE_START_ROUTINE`.

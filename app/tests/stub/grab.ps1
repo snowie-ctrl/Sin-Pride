@@ -27,6 +27,7 @@
 #   grab.ps1 -Out progress.png -Seed -Page progress-page        (Progress)
 #   grab.ps1 -Out intro.png -Intro                             (the intro's welcome)
 #   grab.ps1 -Out settings.png -Seed -Page settings-page        (Settings)
+#   grab.ps1 -Out today-wide.png -Seed -Page today-page -Size 2560x1440   (the size step's wide layout)
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Page = 'catalog-page',
