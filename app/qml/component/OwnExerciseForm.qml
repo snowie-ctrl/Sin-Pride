@@ -31,11 +31,11 @@ Popup {
 
     modal: true
     anchors.centerIn: Overlay.overlay
-    width: 560
-    height: Math.min(680, Overlay.overlay ? Overlay.overlay.height - 2 * Preferences.spacingLarge : 680)
-    padding: Preferences.spacingLarge
+    width: Math.round(560 * Preferences.sizeScale)
+    height: Math.min(Math.round(680 * Preferences.sizeScale), Overlay.overlay ? Overlay.overlay.height - 2 * Preferences.sGapL : Math.round(680 * Preferences.sizeScale))
+    padding: Preferences.sGapL
     background: Rectangle {
-        radius: Preferences.cornerRadius
+        radius: Preferences.sRadius
         color: Preferences.backgroundSecondary
         border.color: Preferences.borderColor
     }
@@ -110,7 +110,7 @@ Popup {
     Flickable {
         objectName: "ownForm"
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top
-                  bottomMargin: Preferences.spacingSmall }
+                  bottomMargin: Preferences.sGapS }
         contentHeight: column.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -118,14 +118,14 @@ Popup {
 
         Column {
             id: column
-            width: parent.width - Preferences.spacingMedium
-            spacing: Preferences.spacingSmall
+            width: parent.width - Preferences.sGapM
+            spacing: Preferences.sGapS
 
             Text {
                 text: root.editingId > 0 ? Words.ownEditTitle : Words.ownFormTitle
                 color: Preferences.textPrimary
                 font.family: Preferences.headingFont
-                font.pixelSize: Preferences.fontSizeHeading
+                font.pixelSize: Preferences.sHeading
             }
 
             Caption { width: parent.width; text: Words.ownName }
@@ -190,8 +190,8 @@ Popup {
             Caption { width: parent.width; text: Words.ownSteps }
             Rectangle {
                 width: parent.width
-                height: 110
-                radius: Preferences.controlRadius
+                height: Math.round(110 * Preferences.sizeScale)
+                radius: Preferences.sControlRadius
                 color: Preferences.backgroundTertiary
                 border.width: stepsArea.activeFocus ? 1 : 0
                 border.color: Preferences.accentColor
@@ -203,7 +203,7 @@ Popup {
                     color: Preferences.textPrimary
                     selectByMouse: true
                     font.family: Preferences.appFont
-                    font.pixelSize: Preferences.fontSizeBody
+                    font.pixelSize: Preferences.sBody
                     background: null
                 }
             }
@@ -214,7 +214,7 @@ Popup {
     Column {
         id: footer
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        spacing: Preferences.spacingSmall
+        spacing: Preferences.sGapS
 
         // Not a Problem: its height binding loops when it grows inside a column of this popup, and a Column skips
         // an invisible child anyway, so visibility alone is enough here.
@@ -226,12 +226,12 @@ Popup {
             wrapMode: Text.WordWrap
             color: Preferences.dangerColor
             font.family: Preferences.appFont
-            font.pixelSize: Preferences.fontSizeLabel
+            font.pixelSize: Preferences.sLabel
         }
 
         Row {
             anchors.right: parent.right
-            spacing: Preferences.spacingSmall
+            spacing: Preferences.sGapS
             ActionButton { objectName: "ownCancel"; text: Words.cancel; onClicked: root.close() }
             ActionButton {
                 objectName: "ownSave"

@@ -46,6 +46,8 @@ export function axis(low, high, count) {
         const pad = Math.abs(lo) > 0 ? Math.abs(lo) * 0.1 : 1
         lo -= pad
         hi += pad
+        if (low >= 0 && lo < 0)
+            lo = 0
     }
     const raw = (hi - lo) / Math.max(1, count - 1)
     const power = Math.pow(10, Math.floor(Math.log10(raw)))

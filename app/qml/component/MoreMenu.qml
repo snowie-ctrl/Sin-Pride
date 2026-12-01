@@ -1,15 +1,17 @@
 import QtQuick
 import QtQuick.Controls
+import "../logic/words.mjs" as Words
 
 // The ⋯ menu: the quiet home for Delete and other rare actions (facelift spec §2).
 IconButton {
     id: more
 
-    // [{name, text, danger}]: name becomes the item's objectName and is what picked() says.
+    // [{name, text, danger}; danger is kept in the model but never coloured (spec §2)]: name becomes the item's objectName and is what picked() says.
     property var items: []
     signal picked(string name)
 
     icon: "qrc:/images/more.svg"
+    tip: Words.more
     onClicked: menu.open()
 
     // The Menu itself, for tests: its delegates are not QObject children, so findChild cannot reach them.
@@ -29,7 +31,7 @@ IconButton {
                 font.pixelSize: Preferences.sBody
                 contentItem: Text {
                     text: modelData.text
-                    color: modelData.danger ? Preferences.dangerColor : Preferences.textPrimary
+                    color: Preferences.textPrimary
                     font: parent.font
                     verticalAlignment: Text.AlignVCenter
                 }

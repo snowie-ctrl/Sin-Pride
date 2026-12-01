@@ -203,6 +203,7 @@ Rectangle {
                         objectName: "todayShowIntro"
                         width: (choices.width - choices.spacing) / 2
                         lead: true
+                        crown: true
                         icon: "qrc:/images/crown.svg"
                         text: Words.showIntro
                         onClicked: Nav.navigateTo("intro-page")
@@ -557,6 +558,8 @@ Rectangle {
         property string text: ""
         property url icon
         property bool lead: false
+        // A crown icon is always gold (spec §2).
+        property bool crown: false
         signal clicked()
 
         height: Math.round(132 * Preferences.sizeScale)
@@ -575,7 +578,7 @@ Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 source: choice.icon
                 size: Math.round(28 * Preferences.sizeScale)
-                color: choice.lead ? Preferences.accentColor : Preferences.textMuted
+                color: choice.crown ? Preferences.goldColor : (choice.lead ? Preferences.accentColor : Preferences.textMuted)
             }
             Text {
                 width: parent.width

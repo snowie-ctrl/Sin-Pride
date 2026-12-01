@@ -102,6 +102,8 @@ Rectangle {
 
     // A tile in the panel was clicked: the exercise goes to the end of the routine (the server appends it).
     function addExercise(exerciseId) {
+        if (root.showAdded)
+            return
         root.countBeforeAdd = root.items.length
         root.showAdded = true
         Programs.addItem(Programs.currentRoutineId, exerciseId)

@@ -88,7 +88,7 @@ Rectangle {
                 font.family: Preferences.headingFont
                 font.pixelSize: Preferences.sTitle
             }
-            // Always there, quiet: the empty state offers its own while nothing is logged.
+            // Quiet, and shown only once something is logged: the empty state offers its own until then.
             ActionButton {
                 id: logAny
                 objectName: "progressLogAny"

@@ -53,7 +53,7 @@ Rectangle {
             anchors.centerIn: parent
             source: "qrc:/images/crown.svg"
             size: Math.round(Math.min(artSide.width, artSide.height) * 0.7)
-            color: Preferences.accentColor
+            color: Preferences.goldColor
             opacity: 0.1
         }
 

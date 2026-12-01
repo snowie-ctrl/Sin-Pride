@@ -23,8 +23,7 @@ Rectangle {
         anchors.centerIn: parent
         source: button.icon
         size: Math.round(18 * Preferences.sizeScale)
-        color: mouse.containsMouse ? (button.danger ? Preferences.dangerColor : Preferences.textPrimary)
-                                   : Preferences.textMuted
+        color: mouse.containsMouse ? Preferences.textPrimary : Preferences.textMuted
     }
 
     ToolTip.visible: mouse.containsMouse && button.tip.length > 0

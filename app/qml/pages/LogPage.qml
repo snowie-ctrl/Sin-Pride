@@ -339,6 +339,7 @@ Rectangle {
 
             Text {
                 objectName: "logHint"
+                visible: root.past || Workouts.routineId > 0
                 width: parent.width
                 wrapMode: Text.WordWrap
                 text: root.past ? Words.routineStays : Words.logHint
@@ -594,7 +595,7 @@ Rectangle {
             visible: root.cards.length > 0
             width: page.columnWidth
             height: Math.round(64 * Preferences.sizeScale)
-            text: "+ " + Words.addExercise
+            text: Words.addExercisePlus
             onClicked: root.openPicker()
         }
 
@@ -627,7 +628,7 @@ Rectangle {
             ActionButton {
                 objectName: "logAddExercise"
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                text: "+ " + Words.addExercise
+                text: Words.addExercisePlus
                 onClicked: root.openPicker()
             }
 

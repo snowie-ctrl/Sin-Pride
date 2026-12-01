@@ -100,7 +100,6 @@ qt_add_qml_module(pride_ui
         qml/component/OwnExerciseForm.qml
         qml/component/AddToRoutine.qml
         qml/component/GoldChip.qml
-        qml/component/CrownCard.qml
         qml/component/SetChip.qml
         qml/component/SetEditor.qml
         qml/component/ResultCard.qml

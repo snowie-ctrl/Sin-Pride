@@ -36,6 +36,9 @@ Rectangle {
     // True while a dashed card has turned into its name field.
     property bool namingProgram: false
     property bool namingRoutine: false
+    // Opening another program closes a half-typed routine name, which belongs to the program it was started in.
+    readonly property int openId: Programs.currentId
+    onOpenIdChanged: root.stopNamingRoutine()
     // The title last sent as a rename; Enter and then leaving the field both finish editing, and must send once.
     property string sentTitle: ""
     // True until the page has opened a program on its own, which it does once, when first shown.

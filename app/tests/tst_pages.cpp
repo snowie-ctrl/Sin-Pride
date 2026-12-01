@@ -1695,6 +1695,25 @@ private slots:
         QTRY_COMPARE(lastBodyTo("PUT", "/programs/5/days").value("days").toArray(), QJsonArray({0, 1, 2, 3, 4}));
     }
 
+    void openingAnotherProgramClosesTheNamingCard()
+    {
+        startOnPrograms();
+        server->methodResponses["POST " + path("/routines")] = programJson();
+        click(find("newRoutineCard"));
+        QTRY_VERIFY(findVisible("newRoutineField"));
+        click(find("newRoutineField"));
+        type("Arms");
+        QCOMPARE(find("newRoutineField")->property("text").toString(), QStringLiteral("Arms"));
+        QByteArray mine = programJson(6);
+        mine.replace("Upper/Lower", "Mine");
+        server->responses[path("/programs/6")] = mine;
+        programs->open(6);
+        QTRY_COMPARE(programs->currentId(), 6);
+        QTRY_VERIFY(!findVisible("newRoutineField"));
+        QCOMPARE(find("newRoutineField")->property("text").toString(), QString());
+        QVERIFY(requestsTo("POST", "/routines").isEmpty());
+    }
+
     void addingARoutine()
     {
         startOnPrograms();
@@ -2954,6 +2973,22 @@ private slots:
         QVERIFY(findVisible("exercisePicker"));
     }
 
+    void aDoubleClickOnATileAddsOnce()
+    {
+        startInTheEditor();
+        server->methodResponses["POST " + path("/routine-items")] = programJson();
+        QTRY_COMPARE(countVisible("pickerRow"), 1);
+        settle();
+        QQuickItem *tile = findVisible("pickerRow");
+        QVERIFY(tile && tile->height() > 0);
+        const QPoint centre = tile->mapToScene(QPointF(tile->width() / 2, tile->height() / 2)).toPoint();
+        QTest::mouseClick(window(), Qt::LeftButton, Qt::NoModifier, centre);
+        QTest::mouseClick(window(), Qt::LeftButton, Qt::NoModifier, centre);
+        QTRY_COMPARE(requestsTo("POST", "/routine-items").size(), 1);
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("POST", "/routine-items").size(), 1);
+    }
+
     void aRemovedExerciseIsStillNamedInTheEditor()
     {
         QByteArray answer = programJson();
@@ -3716,6 +3751,7 @@ private slots:
         QVERIFY(more);
         QSignalSpy picked(more.get(), SIGNAL(picked(QString)));
         QMetaObject::invokeMethod(more.get(), "open");
+        QCOMPARE(more->property("tip").toString(), QStringLiteral("More"));
         // The Menu's delegates are not QObject children of anything findChild reaches, so ask the Menu itself.
         QObject *menu = more->property("popupMenu").value<QObject *>();
         QVERIFY(menu);
@@ -3727,6 +3763,10 @@ private slots:
                 item = candidate;
         }
         QVERIFY(item);
+        // Delete is quiet: even a danger item is drawn in the plain text colour (spec §2).
+        QQuickItem *label = qobject_cast<QQuickItem *>(item)->property("contentItem").value<QQuickItem *>();
+        QVERIFY(label);
+        QCOMPARE(label->property("color").value<QColor>(), preferences->property("textPrimary").value<QColor>());
         QMetaObject::invokeMethod(item, "triggered");
         QCOMPARE(picked.count(), 1);
         QCOMPARE(picked.at(0).at(0).toString(), QStringLiteral("deleteIt"));

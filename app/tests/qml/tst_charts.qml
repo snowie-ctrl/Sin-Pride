@@ -54,6 +54,9 @@ TestCase {
         compare(Charts.axis(3360, 4860, 4).ticks, [3000, 3500, 4000, 4500, 5000])
         compare(Charts.axis(50, 50, 4).ticks, [45, 50, 55])   // one value gets a step either side
         compare(Charts.axis(null, null, 4).ticks, [])
+        const flat = Charts.axis(0, 0, 4)                      // all zeros never print a negative
+        verify(flat.ticks.every(t => t >= 0))
+        compare(flat.ticks[0], 0)
     }
 
     function test_pointsSitOnTheAxisInsideTheirBox() {

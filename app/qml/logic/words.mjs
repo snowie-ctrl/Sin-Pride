@@ -330,6 +330,7 @@ export function deleteRoutineQuestion(title) { return `Delete ${title}? Workouts
 // ---- The Routine editor ----
 export function backTo(title) { return `Back to ${title}` }
 export const addExercise = "Add exercise"
+export const addExercisePlus = "+ Add exercise"
 export const remove = "Remove"
 export const setsLabel = "Sets"
 export const repsLabel = "Reps"

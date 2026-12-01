@@ -125,6 +125,13 @@ Rectangle {
             color: Preferences.textMuted
             font.family: Preferences.appFont
             font.pixelSize: Preferences.sBody
+            // The offer is a click: it turns the equipment filter off.
+            MouseArea {
+                anchors.fill: parent
+                enabled: !root.everything
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: root.everything = true
+            }
         }
     }
 
