@@ -47,12 +47,25 @@ def listRoutines():
 
 @prideLogBP.route("/workouts/draft", methods=["GET"])
 def draft():
+    """A routine's draft (plan decision 8). With ?date= and no routineId (routine planning spec §3), the active
+    program's routine for that date: on set days the date's own, or on a rest date the next assigned one; in
+    rotation next up. data is null when there is nothing to follow."""
     uid = session.requestUID()
+    routineId, day = request.args.get("routineId", type=int), None
     try:
-        routineId = checks.idOf(request.args.get("routineId", type=int), "routineId")
+        if routineId is None and request.args.get("date") is not None:
+            day = checks.isoDate(request.args.get("date"))
+        else:
+            routineId = checks.idOf(routineId, "routineId")
     except checks.Refusal as refusal:
         return refuse(refusal)
     with database() as (conn, cur):
+        if day is not None:
+            program, routines, routineId = history.rotation(cur, uid)
+            if program is not None and program["Schedule"] == "days":
+                routineId = rules.scheduledNextUp(day, history.assignmentsOf(cur, program["ProgramID"]), False)[1]
+            if routineId is None:
+                return ok(None)
         cur.execute("SELECT r.RoutineID, r.Title, r.ProgramID FROM Routines r JOIN Programs p ON p.ProgramID = r.ProgramID "
                     "WHERE r.RoutineID = %s AND p.UserID = %s", (routineId, uid))
         routine = cur.fetchone()
@@ -96,6 +109,15 @@ def readWorkout(cur, uid, workoutId):
             "exercises": list(exercises.values())}
 
 
+def nextUpAfter(cur, uid, day):
+    """The result card's next up: in rotation the routine after the latest workout's; on set days the routine of the
+    first assigned day after `day`, the workout's date (routine planning spec §2)."""
+    program, routines, nextId = history.rotation(cur, uid)
+    if program is not None and program["Schedule"] == "days":
+        nextId = rules.nextScheduledAfter(day, history.assignmentsOf(cur, program["ProgramID"]))
+    return history.nextUpJson(program, routines, nextId)
+
+
 def answerSaved(conn, cur, uid, workoutId):
     """The result card (spec §6): the workout as stored, the crowns it earned (plan decision 12), the suggestions it
     raised, and next up after it. All worked out again on a resend, so a resend answers the same."""
@@ -107,7 +129,7 @@ def answerSaved(conn, cur, uid, workoutId):
     cur.execute(history.SUGGESTION_QUERY + " WHERE UserID = %s AND BasedOnWorkoutID = %s AND State = 'open' "
                 "ORDER BY SuggestionID", (uid, workoutId))
     raised = [history.suggestionJson(r) for r in cur.fetchall()]
-    nextUp = history.nextUpJson(*history.rotation(cur, uid))
+    nextUp = nextUpAfter(cur, uid, date.fromisoformat(workout["performedOn"]))
     conn.commit()
     return ok({"workout": workout, "crowns": crowns, "suggestions": raised, "nextUp": nextUp})
 
@@ -166,7 +188,7 @@ def writeExercises(cur, workoutId, exercises, items):
 
 
 def ownedWorkout(cur, uid, workoutId):
-    cur.execute("SELECT WorkoutID FROM Workouts WHERE WorkoutID = %s AND UserID = %s FOR UPDATE", (workoutId, uid))
+    cur.execute("SELECT WorkoutID, PerformedOn FROM Workouts WHERE WorkoutID = %s AND UserID = %s FOR UPDATE", (workoutId, uid))
     return cur.fetchone()
 
 
@@ -258,12 +280,13 @@ def deleteWorkout(workoutId):
     uid = session.requestUID()
     with database() as (conn, cur):
         lockPerson(cur, uid)
-        if ownedWorkout(cur, uid, workoutId) is None:
+        owned = ownedWorkout(cur, uid, workoutId)
+        if owned is None:
             return notFound()
         before = loggedItems(cur, workoutId)
         cur.execute("DELETE FROM Workouts WHERE WorkoutID = %s AND UserID = %s", (workoutId, uid))
         history.recalculate(cur, uid, before)
-        nextUp = history.nextUpJson(*history.rotation(cur, uid))
+        nextUp = nextUpAfter(cur, uid, owned["PerformedOn"])
         conn.commit()
         return ok({"deleted": workoutId, "nextUp": nextUp})
 

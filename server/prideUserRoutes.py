@@ -817,17 +817,34 @@ def today():
         crowns = rules.latestCrowns(logged, history.measuresOf(cur, [r["exerciseId"] for r in logged]), units) \
             if logged else []
         if program is None:
-            return ok({"program": None, "nextUp": None, "plannedDay": None,
-                       "week": rules.week(day, weekStart, set(), done), "crowns": crowns})
-        cur.execute("SELECT Weekday FROM ProgramDays WHERE ProgramID = %s", (program["ProgramID"],))
-        weekdays = {r["Weekday"] for r in cur.fetchall()}
+            return ok({"program": None, "schedule": None, "restDay": False, "today": None, "nextUp": None,
+                       "plannedDay": None, "crowns": crowns,
+                       "week": [{**d, "routine": None} for d in rules.week(day, weekStart, set(), done)]})
+        cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s", (program["ProgramID"],))
+        dayRows = cur.fetchall()
+        loggedToday = day in done
+        titles = {r["RoutineID"]: r["Title"] for r in routines}
+        byDays = program["Schedule"] == "days"
+        if byDays:
+            # Set days (routine planning spec §2): the calendar decides; a deleted routine's day is a rest day.
+            assignments = {r["Weekday"]: r["RoutineID"] for r in dayRows if r["RoutineID"] in titles}
+            planned, nextId = rules.scheduledNextUp(day, assignments, loggedToday)
+            week = rules.week(day, weekStart, set(assignments), done, assignments)
+        else:
+            weekdays = {r["Weekday"] for r in dayRows}
+            planned = rules.plannedDay(day, weekdays, loggedToday) if routines else None
+            week = rules.week(day, weekStart, weekdays if routines else set(), done)
+        routineOf = lambda rid: {"routineId": rid, "title": titles[rid]} if rid in titles else None  # noqa: E731
+        week = [{**{k: v for k, v in d.items() if k != "routineId"}, "routine": routineOf(d.get("routineId"))}
+                for d in week]
         nextUp = None
         if nextId is not None:
             items = history.itemsOf(cur, nextId)
             suggestions = history.openSuggestions(cur, uid, [i["ItemID"] for i in items])
-            nextUp = {"routineId": nextId, "title": next(r["Title"] for r in routines if r["RoutineID"] == nextId),
-                      "items": [history.draftItem(i, logged, suggestions) for i in items]}
-        planned = rules.plannedDay(day, weekdays, day in done) if routines else None
-    return ok({"program": {"id": program["ProgramID"], "title": program["Title"]}, "nextUp": nextUp,
-               "plannedDay": planned.isoformat() if planned else None,
-               "week": rules.week(day, weekStart, weekdays if routines else set(), done), "crowns": crowns})
+            nextUp = {**routineOf(nextId), "items": [history.draftItem(i, logged, suggestions) for i in items]}
+    return ok({"program": {"id": program["ProgramID"], "title": program["Title"]},
+               "schedule": program["Schedule"],
+               "restDay": byDays and rules.restDay(day, assignments, loggedToday),
+               "today": routineOf(assignments.get(day.weekday())) if byDays else None,
+               "nextUp": nextUp, "plannedDay": planned.isoformat() if planned else None,
+               "week": week, "crowns": crowns})

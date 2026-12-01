@@ -135,7 +135,7 @@ def test_editingSomeoneElsesWorkoutIsNotFound(userClient, useDb):
 
 def test_deletingTheWorkoutBehindAStepUpWithdrawsIt(userClient, useDb):
     # Review focus 4. The real database sets BasedOnWorkoutID to NULL on delete; nothing is logged for the item now.
-    conn = useDb(fetchone=[LOCK, {"WorkoutID": 70}, PROFILE, ACTIVE, None],
+    conn = useDb(fetchone=[LOCK, {"WorkoutID": 70, "PerformedOn": date(2026, 11, 16)}, PROFILE, ACTIVE, None],
                  fetchall=[[{"ItemID": 500}], [ITEM], [], [], [suggestionRow(basedOn=None)], ROUTINES])
     answer = userClient.delete(f"{A}/workouts/70")
     assert answer.status_code == 200
@@ -215,3 +215,60 @@ def test_aRoutineOfOnlyHiddenExercisesHasAnEmptyDraft(userClient, useDb):
     data = userClient.get(f"{A}/workouts/draft?routineId=50").get_json()["data"]
     assert data["items"] == [] and data["leftOut"] == 1
     assert len(conn.cur.executed) == 3        # the routine, its items, their ramps: nothing more is read
+
+
+SET_DAYS = {**ACTIVE, "Schedule": "days"}
+UL = [{"Weekday": 0, "RoutineID": 50}, {"Weekday": 1, "RoutineID": 51}, {"Weekday": 3, "RoutineID": 50}]
+
+
+def test_theDraftOfADateOnSetDaysIsThatDatesRoutine(userClient, useDb):
+    # 2026-11-17 is a Tuesday: Lower.
+    useDb(fetchone=[SET_DAYS, {"RoutineID": 50}, {"RoutineID": 51, "Title": "Lower", "ProgramID": 5}],
+          fetchall=[ROUTINES, UL, [], []])
+    data = userClient.get("/api/pride/workouts/draft?date=2026-11-17").get_json()["data"]
+    assert data["routineId"] == 51 and data["title"] == "Lower"
+
+
+def test_theDraftOfARestDateIsTheNextAssignedRoutine(userClient, useDb):
+    # 2026-11-18 is a Wednesday, a rest day: Thursday's Upper.
+    useDb(fetchone=[SET_DAYS, {"RoutineID": 50}, {"RoutineID": 50, "Title": "Upper", "ProgramID": 5}],
+          fetchall=[ROUTINES, UL, [], []])
+    assert userClient.get("/api/pride/workouts/draft?date=2026-11-18").get_json()["data"]["routineId"] == 50
+
+
+def test_theDraftOfADateInRotationIsNextUp(userClient, useDb):
+    useDb(fetchone=[ACTIVE, {"RoutineID": 50}, {"RoutineID": 51, "Title": "Lower", "ProgramID": 5}],
+          fetchall=[ROUTINES, [], []])
+    assert userClient.get("/api/pride/workouts/draft?date=2026-11-18").get_json()["data"]["routineId"] == 51
+
+
+def test_theDraftOfADateWithNothingToFollowIsNull(userClient, useDb):
+    useDb(fetchone=[None])
+    answer = userClient.get("/api/pride/workouts/draft?date=2026-11-18")
+    assert answer.status_code == 200 and answer.get_json()["data"] is None
+
+
+def test_aDraftNeedsARoutineOrADate(userClient):
+    answer = userClient.get("/api/pride/workouts/draft")
+    assert answer.status_code == 400 and answer.get_json()["field"] == "routineId"
+    answer = userClient.get("/api/pride/workouts/draft?date=17-11-2026")
+    assert answer.status_code == 400 and answer.get_json()["field"] == "date"
+
+
+def test_theResultCardsNextUpOnSetDaysIsTheNextAssignedDayAfterTheWorkout(userClient, useDb):
+    # The workout is on Monday 2026-11-16: next is Tuesday's Lower, whatever the rotation says (it says Lower too
+    # only by chance, so the latest routine here is Lower: the rotation alone would answer Upper).
+    one, all_ = answered(latest=51)
+    one = [SET_DAYS if row is ACTIVE else row for row in one]
+    useDb(fetchone=[LOCK, {"WorkoutID": 70, "UserID": UID}] + one, fetchall=all_ + [UL])
+    answer = userClient.post(f"{A}/workouts", json=body())
+    assert answer.get_json()["data"]["nextUp"] == {"routineId": 51, "title": "Lower"}
+
+
+def test_deletingOnSetDaysAnswersTheNextAssignedDayAfterTheDeletedWorkout(userClient, useDb):
+    # Monday's workout deleted: next is Tuesday's Lower. The fetchall queue is test_deletingTheWorkoutBehindAStepUp's
+    # as Task 5 left it (the ramp read after [ITEM]), then the assignments.
+    useDb(fetchone=[LOCK, {"WorkoutID": 70, "PerformedOn": date(2026, 11, 16)}, PROFILE, SET_DAYS, None],
+          fetchall=[[{"ItemID": 500}], [ITEM], [], [], [suggestionRow(basedOn=None)], ROUTINES, UL])
+    answer = userClient.delete(f"{A}/workouts/70")
+    assert answer.get_json()["data"]["nextUp"] == {"routineId": 51, "title": "Lower"}

@@ -141,7 +141,7 @@ def draftItems(cur, uid, routineId):
 def rotation(cur, uid):
     """The active program, its routines in rotation order and the routine next up (spec §5); (None, [], None)
     with no active program."""
-    cur.execute("SELECT ProgramID, Title FROM Programs WHERE UserID = %s AND IsActive = 1 LIMIT 1", (uid,))
+    cur.execute("SELECT ProgramID, Title, Schedule FROM Programs WHERE UserID = %s AND IsActive = 1 LIMIT 1", (uid,))
     program = cur.fetchone()
     if program is None:
         return None, [], None
@@ -152,6 +152,13 @@ def rotation(cur, uid):
                 "ORDER BY PerformedOn DESC, CreatedAt DESC, WorkoutID DESC LIMIT 1", (uid, program["ProgramID"]))
     latest = (cur.fetchone() or {}).get("RoutineID")
     return program, routines, rules.nextUp([r["RoutineID"] for r in routines], latest)
+
+
+def assignmentsOf(cur, programId):
+    """A set-days program's {weekday: routineId}, only the weekdays that hold a routine (routine planning spec §2)."""
+    cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s AND RoutineID IS NOT NULL",
+                (programId,))
+    return {r["Weekday"]: r["RoutineID"] for r in cur.fetchall()}
 
 
 def nextUpJson(program, routines, nextId):

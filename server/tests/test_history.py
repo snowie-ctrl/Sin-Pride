@@ -58,7 +58,7 @@ def test_measuresForHidesRemovedExercisesUnlessTheWorkoutHasThem():
 
 
 def test_theRotationFollowsTheLatestWorkoutInTheActiveProgram():
-    cur = FakeCursor(fetchone=[{"ProgramID": 5, "Title": "Upper/Lower"}, {"RoutineID": 50}],
+    cur = FakeCursor(fetchone=[{"ProgramID": 5, "Title": "Upper/Lower", "Schedule": "rotation"}, {"RoutineID": 50}],
                      fetchall=[[{"RoutineID": 50, "Title": "Upper"}, {"RoutineID": 51, "Title": "Lower"}]])
     program, routines, nextId = history.rotation(cur, UID)
     assert program["ProgramID"] == 5 and nextId == 51

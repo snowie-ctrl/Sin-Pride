@@ -7,7 +7,7 @@ LOCK = {"UserID": 7}
 DAY = date(2026, 11, 16)
 SAVED = datetime(2026, 11, 16, 18, 0)
 PROFILE = {"Units": "lb", "UpperIncrement": Decimal("5.00"), "LowerIncrement": Decimal("10.00")}
-ACTIVE = {"ProgramID": 5, "Title": "Upper/Lower"}
+ACTIVE = {"ProgramID": 5, "Title": "Upper/Lower", "Schedule": "rotation"}
 ROUTINES = [{"RoutineID": 50, "Title": "Upper"}, {"RoutineID": 51, "Title": "Lower"}]
 ITEM = {"ItemID": 500, "RoutineID": 50, "ExerciseID": 12, "Sets": 3, "RepsMin": 8, "RepsMax": 12,
         "TargetWeight": Decimal("135.00"), "TargetUnit": "lb", "TargetSeconds": None, "TargetDistance": None,
