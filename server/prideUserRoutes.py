@@ -256,7 +256,8 @@ def deleteOwnExercise(exerciseId):
 ITEM_COLUMNS = {"sets": "Sets", "repsMin": "RepsMin", "repsMax": "RepsMax", "targetWeight": "TargetWeight",
                 "targetUnit": "TargetUnit", "targetSeconds": "TargetSeconds", "targetDistance": "TargetDistance",
                 "distanceUnit": "DistanceUnit", "restSeconds": "RestSeconds", "note": "Note"}
-PROGRAM_ROW = "SELECT ProgramID, Title, IsActive, StarterKey, UpdatedAt FROM Programs WHERE ProgramID = %s AND UserID = %s"
+PROGRAM_ROW = ("SELECT ProgramID, Title, IsActive, StarterKey, Schedule, UpdatedAt FROM Programs "
+               "WHERE ProgramID = %s AND UserID = %s")
 ITEMS_OF_PROGRAM = ("SELECT i.ItemID, i.RoutineID, i.ExerciseID, i.Sets, i.RepsMin, i.RepsMax, i.TargetWeight, "
                     "i.TargetUnit, i.TargetSeconds, i.TargetDistance, i.DistanceUnit, i.RestSeconds, i.Note "
                     "FROM RoutineItems i JOIN Routines r ON r.RoutineID = i.RoutineID WHERE r.ProgramID = %s "
@@ -280,10 +281,17 @@ def ownedProgram(cur, uid, programId, lock=False):
     return cur.fetchone()
 
 
+def daysJson(rows, schedule):
+    """A program's days (routine planning spec §2): every planned weekday in rotation, with any routine stored for
+    switching back; on set days only the weekdays that hold a routine, the rest being rest days."""
+    days = [{"weekday": r["Weekday"], "routineId": r["RoutineID"]} for r in rows]
+    return [d for d in days if d["routineId"] is not None] if schedule == "days" else days
+
+
 def programJson(cur, row):
     programId = row["ProgramID"]
-    cur.execute("SELECT Weekday FROM ProgramDays WHERE ProgramID = %s ORDER BY Weekday", (programId,))
-    days = [r["Weekday"] for r in cur.fetchall()]
+    cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s ORDER BY Weekday", (programId,))
+    days = daysJson(cur.fetchall(), row["Schedule"])
     cur.execute("SELECT RoutineID, Title FROM Routines WHERE ProgramID = %s ORDER BY OrderIndex, RoutineID",
                 (programId,))
     routines = [{"id": r["RoutineID"], "title": r["Title"], "items": []} for r in cur.fetchall()]
@@ -293,7 +301,7 @@ def programJson(cur, row):
         if item["RoutineID"] in byRoutine:
             byRoutine[item["RoutineID"]]["items"].append(itemJson(item))
     return {"id": programId, "title": row["Title"], "active": bool(row["IsActive"]), "starterKey": row["StarterKey"],
-            "days": days, "updatedAt": isoUtc(row["UpdatedAt"]), "routines": routines}
+            "schedule": row["Schedule"], "days": days, "updatedAt": isoUtc(row["UpdatedAt"]), "routines": routines}
 
 
 def answerProgram(conn, cur, uid, programId):
@@ -311,17 +319,18 @@ def touch(cur, programId):
 
 
 def programRows(cur, uid):
-    cur.execute("SELECT p.ProgramID, p.Title, p.IsActive, p.StarterKey, p.UpdatedAt, "
+    cur.execute("SELECT p.ProgramID, p.Title, p.IsActive, p.StarterKey, p.Schedule, p.UpdatedAt, "
                 "(SELECT COUNT(*) FROM Routines r WHERE r.ProgramID = p.ProgramID) AS RoutineCount "
                 "FROM Programs p WHERE p.UserID = %s ORDER BY p.CreatedAt, p.ProgramID", (uid,))
     rows = cur.fetchall()
-    cur.execute("SELECT d.ProgramID, d.Weekday FROM ProgramDays d JOIN Programs p ON p.ProgramID = d.ProgramID "
+    cur.execute("SELECT d.ProgramID, d.Weekday, d.RoutineID FROM ProgramDays d JOIN Programs p ON p.ProgramID = d.ProgramID "
                 "WHERE p.UserID = %s ORDER BY d.ProgramID, d.Weekday", (uid,))
     days = {}
     for d in cur.fetchall():
-        days.setdefault(d["ProgramID"], []).append(d["Weekday"])
+        days.setdefault(d["ProgramID"], []).append(d)
     return [{"id": r["ProgramID"], "title": r["Title"], "active": bool(r["IsActive"]), "starterKey": r["StarterKey"],
-             "days": days.get(r["ProgramID"], []), "routineCount": r["RoutineCount"], "updatedAt": isoUtc(r["UpdatedAt"])}
+             "schedule": r["Schedule"], "days": daysJson(days.get(r["ProgramID"], []), r["Schedule"]),
+             "routineCount": r["RoutineCount"], "updatedAt": isoUtc(r["UpdatedAt"])}
             for r in rows]
 
 
@@ -396,17 +405,19 @@ def duplicateProgram(programId):
             return notFound()
         # Plan decision 14: "<title> copy", cut so the whole stays within the title's 60 characters; not active.
         name = source["Title"][:checks.LIMITS["title"] - len(" copy")] + " copy"
-        cur.execute("INSERT INTO Programs (UserID, Title, IsActive, StarterKey) VALUES (%s, %s, %s, %s)",
-                    (uid, name, 0, source["StarterKey"]))
+        cur.execute("INSERT INTO Programs (UserID, Title, IsActive, StarterKey, Schedule) VALUES (%s, %s, %s, %s, %s)",
+                    (uid, name, 0, source["StarterKey"], source["Schedule"]))
         copyId = cur.lastrowid
-        cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday) SELECT %s, Weekday FROM ProgramDays "
-                    "WHERE ProgramID = %s", (copyId, programId))
+        cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday, RoutineID) SELECT %s, Weekday, RoutineID "
+                    "FROM ProgramDays WHERE ProgramID = %s", (copyId, programId))
         cur.execute("SELECT RoutineID, Title FROM Routines WHERE ProgramID = %s ORDER BY OrderIndex, RoutineID",
                     (programId,))
         for index, routine in enumerate(cur.fetchall()):
             cur.execute("INSERT INTO Routines (ProgramID, Title, OrderIndex) VALUES (%s, %s, %s)",
                         (copyId, routine["Title"], index))
             newRoutineId = cur.lastrowid
+            cur.execute("UPDATE ProgramDays SET RoutineID = %s WHERE ProgramID = %s AND RoutineID = %s",
+                        (newRoutineId, copyId, routine["RoutineID"]))
             cur.execute("INSERT INTO RoutineItems (RoutineID, ExerciseID, OrderIndex, Sets, RepsMin, RepsMax, "
                         "TargetWeight, TargetUnit, TargetSeconds, TargetDistance, DistanceUnit, RestSeconds, Note) "
                         "SELECT %s, ExerciseID, OrderIndex, Sets, RepsMin, RepsMax, TargetWeight, TargetUnit, "
@@ -448,17 +459,62 @@ def activateProgram(programId):
 
 @prideUserBP.route("/programs/<int:programId>/days", methods=["PUT"])
 def setProgramDays(programId):
+    """A rotation program's planned days. A weekday that stays keeps any routine stored on it for switching to set
+    days; a set-days program's days go through /schedule (routine planning spec §3)."""
     uid = session.requestUID()
     with database() as (conn, cur):
-        if ownedProgram(cur, uid, programId, lock=True) is None:
+        row = ownedProgram(cur, uid, programId, lock=True)
+        if row is None:
             return notFound()
+        if row["Schedule"] == "days":
+            return refuse(checks.Refusal("schedule", "this program is on set days; send its days to /schedule"))
         try:
             days = checks.weekdays(body().get("days"))
         except checks.Refusal as refusal:
             return refuse(refusal)
-        cur.execute("DELETE FROM ProgramDays WHERE ProgramID = %s", (programId,))
-        for day in days:
-            cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday) VALUES (%s, %s)", (programId, day))
+        cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s", (programId,))
+        stored = {r["Weekday"]: r["RoutineID"] for r in cur.fetchall()}
+        writeDays(cur, programId, [(day, stored.get(day)) for day in days])
+        touch(cur, programId)
+        return answerProgram(conn, cur, uid, programId)
+
+
+def writeDays(cur, programId, pairs):
+    cur.execute("DELETE FROM ProgramDays WHERE ProgramID = %s", (programId,))
+    for weekday, routineId in pairs:
+        cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday, RoutineID) VALUES (%s, %s, %s)",
+                    (programId, weekday, routineId))
+
+
+@prideUserBP.route("/programs/<int:programId>/schedule", methods=["PUT"])
+def setSchedule(programId):
+    """In rotation or on set days (routine planning spec §2, §3). With days, they replace the program's; without,
+    a switch to set days fills them (rules.seedAssignments) and a switch to rotation keeps them as they are."""
+    uid = session.requestUID()
+    data = body()
+    with database() as (conn, cur):
+        if ownedProgram(cur, uid, programId, lock=True) is None:
+            return notFound()
+        cur.execute("SELECT RoutineID FROM Routines WHERE ProgramID = %s ORDER BY OrderIndex, RoutineID", (programId,))
+        routineIds = [r["RoutineID"] for r in cur.fetchall()]
+        cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s ORDER BY Weekday", (programId,))
+        stored = {r["Weekday"]: r["RoutineID"] for r in cur.fetchall()}
+        try:
+            wanted = checks.schedule(data.get("schedule"))
+            given = data.get("days")
+            if given is not None:
+                pairs = (checks.dayAssignments(given, routineIds) if wanted == "days"
+                         else [(day, None) for day in checks.weekdays(given)])
+            elif wanted == "days":
+                seeded = rules.seedAssignments(stored, routineIds, stored)
+                pairs = sorted({**dict.fromkeys(stored), **seeded}.items())
+            else:
+                pairs = None
+        except checks.Refusal as refusal:
+            return refuse(refusal)
+        if pairs is not None:
+            writeDays(cur, programId, pairs)
+        cur.execute("UPDATE Programs SET Schedule = %s WHERE ProgramID = %s", (wanted, programId))
         touch(cur, programId)
         return answerProgram(conn, cur, uid, programId)
 
