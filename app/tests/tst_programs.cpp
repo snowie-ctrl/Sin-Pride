@@ -134,6 +134,46 @@ private slots:
         QCOMPARE(lastBody("PUT", p("/programs/5/days")).value("days").toArray(), QJsonArray({0, 2}));
     }
 
+    void aScheduleSwitchSendsItsDaysOnlyWhenGiven()
+    {
+        server->methodResponses["PUT " + p("/programs/5/schedule")] = program;
+        QSignalSpy saved(programs.get(), &Programs::saved);
+        programs->setSchedule(5, "days", QVariantList{QVariantMap{{"weekday", 0}, {"routineId", 50}},
+                                                      QVariantMap{{"weekday", 3}, {"routineId", 51}}});
+        QTRY_COMPARE(saved.size(), 1);
+        QCOMPARE(saved.first().at(0).toString(), QStringLiteral("schedule"));
+        const QJsonObject sent = lastBody("PUT", p("/programs/5/schedule"));
+        QCOMPARE(sent.value("schedule").toString(), QStringLiteral("days"));
+        QCOMPARE(sent.value("days").toArray(),
+                 QJsonArray({QJsonObject{{"weekday", 0}, {"routineId", 50}}, QJsonObject{{"weekday", 3}, {"routineId", 51}}}));
+        QCOMPARE(programs->currentId(), 5);
+        // A bare switch leaves the days to the server (it keeps them or fills them, spec section 2).
+        programs->setSchedule(5, "rotation");
+        QTRY_COMPARE(saved.size(), 2);
+        const QJsonObject bare = lastBody("PUT", p("/programs/5/schedule"));
+        QCOMPARE(bare.value("schedule").toString(), QStringLiteral("rotation"));
+        QVERIFY(!bare.contains("days"));
+    }
+
+    void aRampGoesAsSentAndANullRampClearsIt()
+    {
+        server->methodResponses["PUT " + p("/routine-items/500")] = program;
+        QSignalSpy saved(programs.get(), &Programs::saved);
+        const QVariantList ramp{QVariantMap{{"repsMin", 10}, {"repsMax", 12}, {"targetWeight", 135}},
+                                QVariantMap{{"repsMin", 8}, {"repsMax", 10}, {"targetWeight", 155}},
+                                QVariantMap{{"repsMin", 6}, {"repsMax", 8}, {"targetWeight", 175}}};
+        programs->updateItem(500, {{"sets", 3}, {"targetUnit", "lb"}, {"ramp", ramp}});
+        QTRY_COMPARE(saved.size(), 1);
+        const QJsonArray sent = lastBody("PUT", p("/routine-items/500")).value("ramp").toArray();
+        QCOMPARE(sent.size(), 3);
+        QCOMPARE(sent.at(2).toObject().value("targetWeight").toDouble(), 175.0);
+        programs->updateItem(500, {{"sets", 3}, {"repsMin", 8}, {"repsMax", 12}, {"ramp", QVariant::fromValue(nullptr)}});
+        QTRY_COMPARE(saved.size(), 2);
+        const QJsonObject plain = lastBody("PUT", p("/routine-items/500"));
+        QVERIFY(plain.contains("ramp"));
+        QVERIFY(plain.value("ramp").isNull());
+    }
+
     void todaySendsTheAppsOwnDate()
     {
         programs->loadToday();

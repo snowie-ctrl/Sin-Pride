@@ -67,6 +67,10 @@ public:
     Q_INVOKABLE void remove(int programId);
     Q_INVOKABLE void activate(int programId);
     Q_INVOKABLE void setDays(int programId, const QVariantList &days);
+    // Switches the program between "rotation" and "days" (PUT /programs/<id>/schedule). `days`, when given, is the
+    // whole list: weekdays (ints) in rotation, [{weekday, routineId}] on set days. Left out, the server keeps the days
+    // or fills them (spec section 2).
+    Q_INVOKABLE void setSchedule(int programId, const QString &schedule, const QVariant &days = QVariant());
     Q_INVOKABLE void addRoutine(int programId, const QString &title);
     Q_INVOKABLE void renameRoutine(int routineId, const QString &title);
     Q_INVOKABLE void removeRoutine(int routineId);

@@ -3,6 +3,7 @@
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QUrlQuery>
 
 #include "api/Api.h"
 
@@ -58,6 +59,10 @@ public:
     Q_INVOKABLE void loadRoutines();
     // A new workout following this routine (its draft is asked for), or a free one (0).
     Q_INVOKABLE void startNew(int routineId);
+    // A new workout following whatever the active program has for this date (GET /workouts/draft?date=): on set days
+    // the date's routine (on a rest date the next one), in rotation next up. routineId() follows the answer; an
+    // answer with no data leaves a free workout.
+    Q_INVOKABLE void startForDate(const QString &date);
     // A past workout, for editing.
     Q_INVOKABLE void open(int workoutId);
     // POST while a new workout is being logged, PUT while a past one is open.
@@ -82,6 +87,8 @@ signals:
 
 private:
     void setBusy(bool busy);
+    // Asks for a draft; only the ask numbered `seq` may answer. A routineId in the answer becomes routineId().
+    void fetchDraft(const QUrlQuery &query, int seq);
 
     Api &m_api;
     QVariantList m_routines;
