@@ -149,4 +149,65 @@ TestCase {
         compare(Log.recordText({ kind: "pace", distance: 5, distanceUnit: "km", seconds: 1500 }), "5:00 /km")
         compare(Log.recordText({ kind: "pace", distance: 400, distanceUnit: "m", seconds: 90 }), "3:45 /km")
     }
+
+    function rampItem(changes) {
+        return item(Object.assign({ repsMin: null, repsMax: null, targetUnit: "lb",
+                                    ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 },
+                                           { repsMin: 8, repsMax: 10, targetWeight: 155 },
+                                           { repsMin: 6, repsMax: 8, targetWeight: 175 }] }, changes || {}))
+    }
+
+    function test_setTargetsGiveOneEntryASet() {
+        compare(Log.setTargets(rampItem()), [{ repsMin: 10, repsMax: 12, weight: 135, unit: "lb" },
+                                             { repsMin: 8, repsMax: 10, weight: 155, unit: "lb" },
+                                             { repsMin: 6, repsMax: 8, weight: 175, unit: "lb" }])
+        compare(Log.setTargets(item({ sets: 2, targetWeight: 135, targetUnit: "lb" })),
+                [{ repsMin: 8, repsMax: 12, weight: 135, unit: "lb" }, { repsMin: 8, repsMax: 12, weight: 135, unit: "lb" }])
+        compare(Log.setTargets(item({ sets: 1, ramp: null })), [{ repsMin: 8, repsMax: 12, weight: null, unit: null }])
+    }
+
+    function test_aRampWithNoLastTimeFillsEachSetFromItsOwnTarget() {
+        const sets = Log.fromDraft({ items: [rampItem()] }, "lb")[0].sets
+        compare(sets.map(s => [s.weight, s.weightUnit, s.reps]), [[135, "lb", 10], [155, "lb", 8], [175, "lb", 6]])
+    }
+
+    function test_aRampCopiesLastTimeSetBySetAndARaisedSetWins() {
+        // Set 3's target (175) is above what was lifted there last time (170): the target wins, with its bottom rep.
+        const last = { sets: [lifted(95, 10, true), lifted(135, 12), lifted(155, 10), lifted(170, 8)] }
+        const sets = Log.fromDraft({ items: [rampItem({ last: last })] }, "lb")[0].sets
+        compare(sets.map(s => [s.weight, s.reps]), [[135, 12], [155, 10], [175, 6]])
+        verify(sets.every(s => !s.warmup))
+        // Last time had fewer working sets: the missing ones copy its last one unless their target is above it.
+        const short = { sets: [lifted(140, 11)] }
+        const fewer = Log.fromDraft({ items: [rampItem({ last: short })] }, "lb")[0].sets
+        compare(fewer.map(s => [s.weight, s.reps]), [[140, 11], [155, 8], [175, 6]])
+    }
+
+    function test_aBodyweightRampFillsReps() {
+        const bodyweight = item({ measure: "reps", sets: 2, repsMin: null, repsMax: null, targetUnit: null,
+                                  ramp: [{ repsMin: 10, repsMax: 12, targetWeight: null }, { repsMin: 6, repsMax: 8, targetWeight: null }] })
+        const sets = Log.fromDraft({ items: [bodyweight] }, "lb")[0].sets
+        compare(sets.map(s => [s.weight, s.weightUnit, s.reps]), [[null, null, 10], [null, null, 6]])
+    }
+
+    function test_aRampStepUpReadsAsTheNewWeights() {
+        const shift = { kind: "increase", weight: null, unit: "lb", repsMin: null, repsMax: null, seconds: null,
+                        shift: 5, repsShift: null }
+        compare(Log.shiftedWeights(rampItem(), shift), [140, 160, 180])
+        compare(Log.shiftedWeights(item({ targetWeight: 135, targetUnit: "lb" }), shift), [])
+        compare(Log.shiftedWeights(rampItem(), { weight: 140, unit: "lb", shift: null }), [])
+        compare(Log.proposal(shift, rampItem()), "140 → 160 → 180 lb")
+        compare(Log.proposal(shift), "+5 lb on every set")
+        const reps = { kind: "increase", weight: null, unit: null, repsMin: null, repsMax: null, seconds: null,
+                       shift: null, repsShift: 2 }
+        compare(Log.proposal(reps), "2 more reps on each")
+        compare(Log.chipText(rampItem(), shift, "weight_reps"), "Every set topped out: try 140 → 160 → 180 lb")
+        compare(Log.chipText(rampItem(), reps, "reps"), "Every set topped out: try 2 more reps on each")
+        // A plain item's chip is today's text.
+        const plain = item({ targetWeight: 135, targetUnit: "lb",
+                             last: { sets: [lifted(135, 12), lifted(135, 12), lifted(135, 12)] } })
+        compare(Log.chipText(plain, { weight: 140, unit: "lb", shift: null, repsShift: null }, "weight_reps"),
+                "3×12 last time: try 140 lb")
+        compare(Log.proposal({ weight: 140, unit: "lb", shift: null, repsShift: null }, plain), "140 lb")
+    }
 }
