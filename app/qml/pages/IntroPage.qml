@@ -13,7 +13,6 @@ SplitStage {
     objectName: "introPage"
 
     formWidth: Math.round(480 * Preferences.sizeScale)
-    centred: false
 
     Component.onCompleted: root.replay = Profile.profile.introState !== "pending"
 

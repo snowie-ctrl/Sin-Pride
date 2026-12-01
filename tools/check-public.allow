@@ -18,3 +18,5 @@ free-exercise-db/c0ffee/exercises/Plank/0
 # Test names in server/tests/test_exercises.py and test_starters.py that only look like tokens
 test_someoneElsesOrAHiddenOneIs404
 test_the21stProgramCannotBeAStarter
+# A tst_pages test name from the facelift that only looks like a token
+aTodayPictureIs220WideAndThePlaceholderFillsIt

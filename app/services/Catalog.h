@@ -13,7 +13,7 @@ class ExerciseStore;
 
 
 // Browsing the catalog (spec §6): the filter panel's options, the chosen filters and text, the tiles they leave, the
-// Ctrl+K search, and the exercise the Exercise page shows. It all runs over the copy ExerciseStore keeps, so it works
+// name search, and the exercise the Exercise page shows. It all runs over the copy ExerciseStore keeps, so it works
 // with no server (this is the spec's "one filtered query"). Within a facet any chosen value matches; across facets
 // all must. The person's own exercises (GET /exercises) join everything below, and a "mine" facet narrows to them.
 // The muscle facet matches primary muscles; equipment matches when any of the exercise's equipment is
@@ -63,7 +63,8 @@ public:
     Q_INVOKABLE void setText(const QString &text);
     // Every filter and the text cleared: the panel's Reset, and a sign-out, so the next person starts fresh.
     Q_INVOKABLE void reset();
-    // Ctrl+K: up to `limit` shown exercises whose names hold every word typed, those starting with it first.
+    // Up to `limit` shown exercises whose names hold every word typed, those starting with it first. Ctrl+K and
+    // QuickSearch were removed in the facelift, so no QML calls this now; it stays for the tests and a later search.
     Q_INVOKABLE QVariantList search(const QString &text, int limit = 8) const;
     Q_INVOKABLE void open(int id);
 

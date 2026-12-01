@@ -63,7 +63,7 @@ are environment variables (`grab.ps1` has a switch for each):
     powershell -File app/tests/stub/grab.ps1 -Out progress.png -Seed -Page progress-page -Size 2560x1440
     powershell -File app/tests/stub/grab.ps1 -Out intro.png -Intro -Size 2560x1440
 
-Every page is checked at both sizes: the owner's laptop and a maximised 27-inch screen (facelift spec ง6).
+Every page is checked at both sizes: the owner's laptop and a maximised 27-inch screen (facelift spec ยง6).
 
 The app's own hooks behind these are `PRIDE_START_PAGE`, `PRIDE_START_EXERCISE`, `PRIDE_START_PROGRAM` and
 `PRIDE_START_ROUTINE`.
