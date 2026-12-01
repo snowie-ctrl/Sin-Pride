@@ -34,7 +34,7 @@ Rectangle {
                 fillGradient: RadialGradient {
                     centerX: artSide.width * 0.45
                     centerY: artSide.height * 0.45
-                    centerRadius: Math.max(artSide.width, artSide.height) * 0.8
+                    centerRadius: artSide.width - centerX
                     focalX: centerX
                     focalY: centerY
                     GradientStop { position: 0; color: "#3A1F7A" }
