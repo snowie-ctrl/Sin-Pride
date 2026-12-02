@@ -1,5 +1,6 @@
 // Gluttony's app/tests/tst_pages.cpp at c1ed705 is the model: the real Main.qml, NavShell and pages over the real
 // services, the server faked, clicks sent to the offscreen window only. Each page task adds its cases here.
+#include <functional>
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
@@ -92,7 +93,7 @@ static QByteArray startersJson(bool withItems = true)
 static QByteArray programJson(int id = 5)
 {
     return QByteArray(R"({"status":"ok","data":{"id":)") + QByteArray::number(id) + R"(,"title":"Upper/Lower","active":true,
- "starterKey":"upperLower","days":[0,1,3,4],"updatedAt":"2026-11-15T09:00:00Z","routines":[
+ "starterKey":"upperLower","schedule":"rotation","days":[{"weekday":0,"routineId":null},{"weekday":1,"routineId":null},{"weekday":3,"routineId":null},{"weekday":4,"routineId":null}],"updatedAt":"2026-11-15T09:00:00Z","routines":[
  {"id":50,"title":"Upper","items":[{"id":500,"exerciseId":1,"sets":3,"repsMin":8,"repsMax":12,"targetWeight":135,
   "targetUnit":"lb","targetSeconds":null,"targetDistance":null,"distanceUnit":null,"restSeconds":90,"note":null}]},
  {"id":51,"title":"Lower","items":[]}]}})";
@@ -500,6 +501,40 @@ private slots:
  {"date":"2026-11-22","weekday":6,"planned":false,"done":false}]}})";
     }
 
+    // Upper/Lower on set days (Upper Mon/Thu, Lower Tue/Fri), Monday done. restDay, the routine of today and the routine
+    // next up (a JSON object without its items, or "null") as given; the week names each day's routine.
+    static QByteArray todayDaysJson(const char *items, bool restDay, const char *today, const char *nextUp,
+                                    const char *planned)
+    {
+        const QByteArray next = QByteArray(nextUp) == "null" ? QByteArray("null")
+                                                             : QByteArray(nextUp) + R"(,"items":)" + items + "}";
+        return QByteArray(R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},"schedule":"days","restDay":)")
+               + (restDay ? "true" : "false") + R"(,"today":)" + today + R"(,"nextUp":)" + next
+               + R"(,"plannedDay":)" + planned + R"(,"crowns":[],"week":[
+ {"date":"2026-11-16","weekday":0,"planned":false,"done":true,"routine":{"routineId":50,"title":"Upper"}},
+ {"date":"2026-11-17","weekday":1,"planned":)" + (restDay ? "false" : "true") + R"(,"done":false,"routine":{"routineId":51,"title":"Lower"}},
+ {"date":"2026-11-18","weekday":2,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-19","weekday":3,"planned":true,"done":false,"routine":{"routineId":50,"title":"Upper"}},
+ {"date":"2026-11-20","weekday":4,"planned":true,"done":false,"routine":{"routineId":51,"title":"Lower"}},
+ {"date":"2026-11-21","weekday":5,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-22","weekday":6,"planned":false,"done":false,"routine":null}]}})";
+    }
+
+    // The curl as a ramp with last time's three sets and an open shift of 5 lb (routine planning spec section 1).
+    static const char *rampCurlItem()
+    {
+        return R"([{"id":510,"exerciseId":1,"sets":3,"repsMin":null,"repsMax":null,"targetWeight":null,"targetUnit":"lb",
+  "targetSeconds":null,"targetDistance":null,"distanceUnit":null,"restSeconds":90,"note":null,"measure":"weight_reps",
+  "ramp":[{"repsMin":10,"repsMax":12,"targetWeight":135},{"repsMin":8,"repsMax":10,"targetWeight":155},
+          {"repsMin":6,"repsMax":8,"targetWeight":175}],
+  "last":{"workoutId":69,"performedOn":"2026-11-12","sets":[
+   {"warmup":false,"weight":135,"weightUnit":"lb","reps":12,"seconds":null,"distance":null,"distanceUnit":null},
+   {"warmup":false,"weight":155,"weightUnit":"lb","reps":10,"seconds":null,"distance":null,"distanceUnit":null},
+   {"warmup":false,"weight":175,"weightUnit":"lb","reps":8,"seconds":null,"distance":null,"distanceUnit":null}]},
+  "suggestion":{"id":9,"itemId":510,"kind":"increase","weight":null,"unit":"lb","repsMin":null,"repsMax":null,
+   "seconds":null,"shift":5,"repsShift":null,"basedOn":69,"state":"open"}}])";
+    }
+
     static const char *curlItem()
     {
         return R"([{"id":510,"exerciseId":1,"sets":3,"repsMin":8,"repsMax":12,"targetWeight":135,"targetUnit":"lb",
@@ -599,6 +634,179 @@ private slots:
         startOnToday();
         QTRY_VERIFY(!requestsTo("/today").isEmpty());
         QCOMPARE(QUrlQuery(requestsTo("/today").last()).queryItemValue("date"), QStringLiteral("2026-11-17"));
+    }
+
+    void onARoutinesDayTheThroneShowsItAndTheWeekNamesEachDay()
+    {
+        // Tuesday 17 November is Lower's day.
+        server->responses[path("/today")] = todayDaysJson(curlItem(), false, R"({"routineId":51,"title":"Lower"})",
+                                                          R"({"routineId":51,"title":"Lower")", R"("2026-11-17")");
+        startOnToday();
+        QTRY_VERIFY(findVisible("nextUpCard"));
+        QVERIFY(!findVisible("restDayCard"));
+        QCOMPARE(find("nextUpTitle")->property("text").toString(), QStringLiteral("Lower"));
+        QCOMPARE(find("nextUpWhen")->property("text").toString(), QStringLiteral("planned for today · 1 exercise · 3 sets"));
+        QCOMPARE(findIn(find("dayCell-0"), "dayRoutine", true)->property("text").toString(), QStringLiteral("Upper"));
+        QCOMPARE(findIn(find("dayCell-1"), "dayRoutine", true)->property("text").toString(), QStringLiteral("Lower"));
+        QCOMPARE(findIn(find("dayCell-2"), "dayRoutine", true)->property("text").toString(), QStringLiteral("Rest"));
+        // Monday's routine is done: "Upper · Done", Done in the accent.
+        QCOMPARE(findIn(find("dayCell-0"), "dayMarker", true)->property("text").toString(), QStringLiteral("Done"));
+        // Today's row says Today beside its routine; Thursday is just its routine, with no Planned word.
+        QCOMPARE(findIn(find("dayCell-1"), "dayMarker", true)->property("text").toString(), QStringLiteral("Today"));
+        QVERIFY(!findIn(find("dayCell-3"), "dayMarker", true));
+        QVERIFY(findVisible("logThisWorkout"));
+        QVERIFY(find("logThisWorkout")->property("primary").toBool());
+    }
+
+    void aPastRoutineDayWithNoWorkoutIsJustItsNameMuted()
+    {
+        QByteArray json = todayDaysJson(curlItem(), false, R"({"routineId":51,"title":"Lower"})",
+                                        R"({"routineId":51,"title":"Lower")", R"("2026-11-17")");
+        json.replace(R"("date":"2026-11-16","weekday":0,"planned":false,"done":true)",
+                     R"("date":"2026-11-16","weekday":0,"planned":false,"done":false)");
+        server->responses[path("/today")] = json;
+        startOnToday();
+        QTRY_VERIFY(findVisible("dayCell-0"));
+        QQuickItem *name = findIn(find("dayCell-0"), "dayRoutine", true);
+        QVERIFY(name);
+        QCOMPARE(name->property("text").toString(), QStringLiteral("Upper"));
+        QCOMPARE(name->property("color").value<QColor>(), preferences->property("textMuted").value<QColor>());
+        QVERIFY(!findIn(find("dayCell-0"), "dayMarker", true));
+        QVERIFY(!findIn(find("dayCell-0"), "dayTodayMark", true));
+    }
+
+    void aRestDayShowsTheRestCardInsteadOfTheThrone()
+    {
+        // Wednesday 18 November: no routine; Thursday is Upper's.
+        programs->setToday(QDate(2026, 11, 18));
+        server->responses[path("/today")] = todayDaysJson(curlItem(), true, "null",
+                                                          R"({"routineId":50,"title":"Upper")", R"("2026-11-19")");
+        startOnToday();
+        QTRY_VERIFY(findVisible("restDayCard"));
+        QVERIFY(!findVisible("nextUpCard"));
+        QCOMPARE(find("restDayEyebrow")->property("text").toString(), QStringLiteral("Rest day"));
+        QCOMPARE(find("restDayLine")->property("text").toString(), QStringLiteral("Muscles grow on days like this."));
+        QCOMPARE(find("restDayNext")->property("text").toString(), QStringLiteral("Thursday: Upper"));
+        QTRY_COMPARE(countVisible("restDayPicture"), 1);
+        // Training anyway is one quiet click, and it opens with the next day's routine.
+        QQuickItem *log = findVisible("logThisWorkout");
+        QVERIFY(log);
+        QVERIFY(!log->property("primary").toBool());
+        QCOMPARE(log->property("text").toString(), QStringLiteral("Log a workout"));
+        click(log);
+        QTRY_COMPARE(workouts->routineId(), 50);
+        QCOMPARE(nav->currentPage(), QStringLiteral("log-page"));
+    }
+
+    void aRestDayWithNothingAssignedHasNoNextLine()
+    {
+        // Review focus 3: set days with no routine on any day. The rest card stands alone and Log still opens.
+        programs->setToday(QDate(2026, 11, 18));
+        server->responses[path("/today")] = R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},
+ "schedule":"days","restDay":true,"today":null,"nextUp":null,"plannedDay":null,"crowns":[],"week":[
+ {"date":"2026-11-16","weekday":0,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-17","weekday":1,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-18","weekday":2,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-19","weekday":3,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-20","weekday":4,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-21","weekday":5,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-22","weekday":6,"planned":false,"done":false,"routine":null}]}})";
+        startOnToday();
+        QTRY_VERIFY(findVisible("restDayCard"));
+        QVERIFY(!findVisible("restDayNext"));
+        QCOMPARE(countVisible("restDayPicture"), 0);
+        QQuickItem *log = findVisible("logThisWorkout");
+        QVERIFY(log);
+        QVERIFY(!log->property("primary").toBool());
+    }
+
+    void setDaysWithRoutinesButNoneAheadShowNoEmptyProgramCard()
+    {
+        // Set days, a workout already logged today, no routine on any day ahead: the throne has nothing to say, and
+        // "has no routines yet" would be untrue (the program has routines, only none planned from here).
+        programs->setToday(QDate(2026, 11, 18));
+        server->responses[path("/today")] = R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},
+ "schedule":"days","restDay":false,"today":null,"nextUp":null,"plannedDay":null,"crowns":[],"week":[
+ {"date":"2026-11-16","weekday":0,"planned":false,"done":true,"routine":{"routineId":50,"title":"Upper"}},
+ {"date":"2026-11-17","weekday":1,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-18","weekday":2,"planned":false,"done":true,"routine":null},
+ {"date":"2026-11-19","weekday":3,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-20","weekday":4,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-21","weekday":5,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-22","weekday":6,"planned":false,"done":false,"routine":null}]}})";
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        QTRY_VERIFY(findVisible("dayCell-0"));
+        QVERIFY(!findVisible("noRoutinesCard"));
+        QVERIFY(!findVisible("nextUpCard"));
+        QVERIFY(!findVisible("restDayCard"));
+    }
+
+    void aRampShowsItsTargetAndItsWholeStepUp()
+    {
+        server->responses[path("/today")] = todayJson(rampCurlItem());
+        server->responses[path("/suggestions/9/accept")] = R"({"status":"ok","data":{"suggestion":{"id":9,"state":"accepted"},"programId":5}})";
+        startOnToday();
+        QTRY_COMPARE(countVisible("todayItem"), 1);
+        QCOMPARE(find("todayItemTarget")->property("text").toString(),
+                 QStringLiteral("135 → 155 → 175 lb · 10–12 / 8–10 / 6–8"));
+        QCOMPARE(find("todayItemSuggestion")->property("text").toString(),
+                 QStringLiteral("Every set topped out: try 140 → 160 → 180 lb"));
+        click(find("todayTakeIt"));
+        QTRY_COMPARE(find("todayNotice")->property("text").toString(),
+                     QStringLiteral("Earned it: Barbell Curl goes to 140 → 160 → 180 lb."));
+    }
+
+    void aRepsStepUpReadsAsGoingUpRepsOnEverySet()
+    {
+        QByteArray item = rampCurlItem();
+        item.replace(R"("shift":5,"repsShift":null)", R"("shift":null,"repsShift":2)");
+        server->responses[path("/today")] = todayJson(item);
+        server->responses[path("/suggestions/9/accept")] = R"({"status":"ok","data":{"suggestion":{"id":9,"state":"accepted"},"programId":5}})";
+        startOnToday();
+        QTRY_VERIFY(findVisible("todayTakeIt"));
+        click(find("todayTakeIt"));
+        QTRY_COMPARE(find("todayNotice")->property("text").toString(),
+                     QStringLiteral("Earned it: Barbell Curl goes up 2 reps on every set."));
+    }
+
+    void aStepUpThatNoLongerFitsSaysSo()
+    {
+        server->responses[path("/today")] = todayJson(rampCurlItem());
+        server->statuses[path("/suggestions/9/accept")] = 400;
+        server->responses[path("/suggestions/9/accept")] =
+            R"({"status":"invalid","field":"shift","message":"the ramp has changed since; this step-up no longer fits it"})";
+        startOnToday();
+        QTRY_VERIFY(findVisible("todayTakeIt"));
+        click(find("todayTakeIt"));
+        QTRY_COMPARE(find("todayNotice")->property("text").toString(),
+                     QStringLiteral("Your sets changed since; this step-up no longer fits"));
+    }
+
+    void logAWorkoutFillsARampSetBySet()
+    {
+        server->responses[path("/today")] = todayJson(rampCurlItem());
+        server->responses[path("/workouts/draft")] =
+            QByteArray(R"({"status":"ok","data":{"routineId":51,"title":"Lower","programId":5,"leftOut":0,"items":)")
+            + rampCurlItem() + "}}";
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(countVisible("setChip"), 3);
+        QStringList chips;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+            if (item->objectName() == QLatin1String("setChipText") && item->isVisible())
+                chips << item->property("text").toString();
+            for (QQuickItem *child : item->childItems())
+                walk(child);
+        };
+        walk(window()->contentItem());
+        QCOMPARE(chips, QStringList({"135 × 12", "155 × 10", "175 × 8"}));
+        QCOMPARE(find("logCardTarget")->property("text").toString(),
+                 QStringLiteral("135 → 155 → 175 lb · 10–12 / 8–10 / 6–8"));
+        QCOMPARE(find("logCardSuggestion")->property("text").toString(),
+                 QStringLiteral("Suggested next: 140 → 160 → 180 lb"));
     }
 
     void withNoProgramTodayOffersTheIntroAndAnEmptyProgram()
@@ -893,8 +1101,8 @@ private slots:
     static QByteArray twoPrograms()
     {
         return R"({"status":"ok","data":[
- {"id":5,"title":"Upper/Lower","active":true,"starterKey":"upperLower","days":[0,1,3,4],"routineCount":2,"updatedAt":"2026-11-15T09:00:00Z"},
- {"id":6,"title":"Mine","active":false,"starterKey":null,"days":[],"routineCount":0,"updatedAt":"2026-11-14T09:00:00Z"}]})";
+ {"id":5,"title":"Upper/Lower","active":true,"starterKey":"upperLower","schedule":"rotation","days":[{"weekday":0,"routineId":null},{"weekday":1,"routineId":null},{"weekday":3,"routineId":null},{"weekday":4,"routineId":null}],"routineCount":2,"updatedAt":"2026-11-15T09:00:00Z"},
+ {"id":6,"title":"Mine","active":false,"starterKey":null,"schedule":"rotation","days":[],"routineCount":0,"updatedAt":"2026-11-14T09:00:00Z"}]})";
     }
 
     void startOnPrograms(const QByteArray &program = QByteArray())
@@ -906,6 +1114,15 @@ private slots:
         nav->navigateTo("programs-page");
         QTRY_VERIFY(findVisible("programsPage"));
         QTRY_COMPARE(countVisible("routineRow"), 2);
+    }
+
+    // Upper/Lower on set days: Upper on Monday and Thursday, Lower on Tuesday and Friday.
+    static QByteArray daysProgramJson()
+    {
+        QByteArray program = programJson();
+        program.replace(R"("schedule":"rotation","days":[{"weekday":0,"routineId":null},{"weekday":1,"routineId":null},{"weekday":3,"routineId":null},{"weekday":4,"routineId":null}])",
+                        R"("schedule":"days","days":[{"weekday":0,"routineId":50},{"weekday":1,"routineId":51},{"weekday":3,"routineId":50},{"weekday":4,"routineId":51}])");
+        return program;
     }
 
     // ---- Log a workout ----
@@ -944,6 +1161,25 @@ private slots:
         click(find("logThisWorkout"));
         QTRY_VERIFY(findVisible("logPage"));
         QTRY_COMPARE(countVisible("setChip"), 3);
+    }
+
+    // As startLogging, on a set-days program: Today's answer says so, and the date then picks the routine.
+    void startLoggingOnSetDays()
+    {
+        server->responses[path("/today")] = todayDaysJson(curlItemWithLast(), false, R"({"routineId":51,"title":"Lower"})",
+                                                          R"({"routineId":51,"title":"Lower")", R"("2026-11-17")");
+        server->responses[path("/workouts/draft")] = draftJson();
+        server->methodResponses["POST " + path("/workouts")] = savedJson();
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(countVisible("setChip"), 3);
+    }
+
+    static QByteArray upperDraftJson()
+    {
+        return R"({"status":"ok","data":{"routineId":50,"title":"Upper","programId":5,"leftOut":0,"items":[]}})";
     }
 
     void startEditing(const QByteArray &past = pastJson())
@@ -1155,6 +1391,103 @@ private slots:
         QVERIFY(find("logDayForward")->property("enabled").toBool());
         click(find("logSave"));
         QTRY_COMPARE(lastBodyTo("POST", "/workouts").value("performedOn").toString(), QStringLiteral("2026-11-16"));
+    }
+
+    void onSetDaysMovingTheDateTakesThatDaysRoutine()
+    {
+        startLoggingOnSetDays();
+        server->responses[path("/workouts/draft")] = upperDraftJson();
+        click(find("logDayBack"));
+        QTRY_COMPARE(workouts->routineId(), 50);
+        const QUrl asked = requestsTo("/workouts/draft").last();
+        QCOMPARE(QUrlQuery(asked).queryItemValue("date"), QStringLiteral("2026-11-16"));
+        QVERIFY(!QUrlQuery(asked).hasQueryItem("routineId"));
+        QTRY_COMPARE(countVisible("logCard"), 0);
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Upper"));
+        QCOMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+    }
+
+    void aRoutinePickedByHandStaysWhenTheDateMoves()
+    {
+        server->responses[path("/routines")] = R"({"status":"ok","data":[
+ {"id":51,"title":"Lower","programId":5,"programTitle":"Upper/Lower","active":true},
+ {"id":50,"title":"Upper","programId":5,"programTitle":"Upper/Lower","active":true}]})";
+        startLoggingOnSetDays();
+        server->responses[path("/workouts/draft")] = upperDraftJson();
+        click(find("logRoutine"));
+        QTRY_VERIFY(findVisible("routineOption-50"));
+        const int before = requestsTo("/workouts/draft").size();
+        click(find("routineOption-50"));
+        QTRY_COMPARE(workouts->routineId(), 50);
+        QTRY_COMPARE(requestsTo("/workouts/draft").size(), before + 1);
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(workouts->routineId(), 50);
+    }
+
+    void changedCardsStayWhenTheDateMoves()
+    {
+        startLoggingOnSetDays();
+        server->responses[path("/workouts/draft")] = upperDraftJson();
+        click(find("logAddSet"));
+        QTRY_COMPARE(countVisible("setChip"), 4);
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(countVisible("setChip"), 4);
+    }
+
+    void inRotationTheDateNeverChangesTheRoutine()
+    {
+        startLogging();
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(workouts->routineId(), 51);
+    }
+
+    void editingAnOldWorkoutOnSetDaysKeepsItsOwnRoutine()
+    {
+        // Review focus 5: an old workout keeps its own routine when its date moves; only a new workout's date picks
+        // the date's routine, and nothing it holds is replaced by a draft.
+        server->responses[path("/today")] = todayDaysJson(curlItemWithLast(), false, R"({"routineId":51,"title":"Lower"})",
+                                                          R"({"routineId":51,"title":"Lower")", R"("2026-11-17")");
+        // The old workout is Upper; the date's own routine (and Today's) is Lower, so the text tells them apart.
+        startEditing(pastJson(R"("routineId":50,"title":"Upper")"));
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Sun 15 Nov"));
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Upper"));
+        QCOMPARE(countVisible("setChip"), 1);
+    }
+
+    void theResultCardWordsARampsStepUp()
+    {
+        server->responses[path("/today")] = todayJson(rampCurlItem());
+        server->responses[path("/workouts/draft")] =
+            QByteArray(R"({"status":"ok","data":{"routineId":51,"title":"Lower","programId":5,"items":)")
+            + rampCurlItem() + "}}";
+        QByteArray saved = savedJson();
+        saved.replace(R"("suggestions":[])",
+                      R"("suggestions":[{"id":12,"itemId":510,"kind":"increase","weight":null,"unit":"lb","repsMin":null,)"
+                      R"("repsMax":null,"seconds":null,"shift":5,"repsShift":null,"basedOn":70,"state":"open"}])");
+        server->methodResponses["POST " + path("/workouts")] = saved;
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_COMPARE(countVisible("setChip"), 3);
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultSuggestion"));
+        QCOMPARE(find("resultSuggestion")->property("text").toString(),
+                 QStringLiteral("Barbell Curl: try 140 → 160 → 180 lb next time"));
     }
 
     void savingRefreshesTodayTheHistoryAndTheRecords()
@@ -1693,6 +2026,116 @@ private slots:
         server->methodResponses["PUT " + path("/programs/5/days")] = programJson();
         click(find("day-2"));
         QTRY_COMPARE(lastBodyTo("PUT", "/programs/5/days").value("days").toArray(), QJsonArray({0, 1, 2, 3, 4}));
+    }
+
+    void theListStillNamesTheDays()
+    {
+        startOnPrograms();
+        const QList<QQuickItem *> rows = visibleItems("programRow");
+        QCOMPARE(rows.size(), 2);
+        QVERIFY(findIn(rows[0], "programRowSubtitle", true));
+        QCOMPARE(findIn(rows[0], "programRowSubtitle", true)->property("text").toString(),
+                 QStringLiteral("2 routines · Mon, Tue, Thu, Fri"));
+    }
+
+    void inRotationIsChosenAndTheChipsShowThePlannedDays()
+    {
+        startOnPrograms();
+        QVERIFY(find("schedule-rotation")->property("chosen").toBool());
+        QVERIFY(find("day-0")->property("chosen").toBool());
+        QVERIFY(!find("day-2")->property("chosen").toBool());
+        QVERIFY(!findVisible("daySlot-0"));
+        QCOMPARE(find("routinesHeading")->property("text").toString(), QStringLiteral("Routines, in rotation"));
+    }
+
+    void onSetDaysSwitchesWithoutSendingDays()
+    {
+        startOnPrograms();
+        server->methodResponses["PUT " + path("/programs/5/schedule")] = daysProgramJson();
+        click(find("schedule-days"));
+        QTRY_COMPARE(requestsTo("PUT", "/programs/5/schedule").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/programs/5/schedule");
+        QCOMPARE(sent.value("schedule").toString(), QStringLiteral("days"));
+        QVERIFY(!sent.contains("days"));
+        QTRY_VERIFY(findVisible("daySlot-0"));
+        QVERIFY(!findVisible("day-0"));
+    }
+
+    void eachDaySlotNamesItsRoutineOrRest()
+    {
+        startOnPrograms(daysProgramJson());
+        QTRY_VERIFY(findVisible("daySlot-0"));
+        QVERIFY(find("schedule-days")->property("chosen").toBool());
+        QCOMPARE(findIn(find("daySlot-0"), "daySlotText")->property("text").toString(), QStringLiteral("Upper"));
+        QCOMPARE(findIn(find("daySlot-1"), "daySlotText")->property("text").toString(), QStringLiteral("Lower"));
+        QCOMPARE(findIn(find("daySlot-2"), "daySlotText")->property("text").toString(), QStringLiteral("Rest"));
+        QCOMPARE(find("routinesHeading")->property("text").toString(), QStringLiteral("Routines, by day"));
+        QCOMPARE(find("daysHint")->property("text").toString(),
+                 QStringLiteral("Each day shows its own routine; the days between are for resting."));
+    }
+
+    void pickingARoutineForADaySendsTheWholeWeek()
+    {
+        startOnPrograms(daysProgramJson());
+        server->methodResponses["PUT " + path("/programs/5/schedule")] = daysProgramJson();
+        QTRY_VERIFY(findVisible("daySlot-2"));
+        click(find("daySlot-2"));
+        QTRY_VERIFY(findVisible("daySlotOption-50"));
+        click(find("daySlotOption-50"));
+        QTRY_COMPARE(requestsTo("PUT", "/programs/5/schedule").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/programs/5/schedule");
+        QCOMPARE(sent.value("schedule").toString(), QStringLiteral("days"));
+        QCOMPARE(sent.value("days").toArray(), QJsonArray({
+            QJsonObject({{"weekday", 0}, {"routineId", 50}}), QJsonObject({{"weekday", 1}, {"routineId", 51}}),
+            QJsonObject({{"weekday", 2}, {"routineId", 50}}), QJsonObject({{"weekday", 3}, {"routineId", 50}}),
+            QJsonObject({{"weekday", 4}, {"routineId", 51}})}));
+    }
+
+    void restTakesADaysRoutineAway()
+    {
+        startOnPrograms(daysProgramJson());
+        server->methodResponses["PUT " + path("/programs/5/schedule")] = daysProgramJson();
+        QTRY_VERIFY(findVisible("daySlot-4"));
+        click(find("daySlot-4"));
+        QTRY_VERIFY(findVisible("daySlotOption-rest"));
+        click(find("daySlotOption-rest"));
+        QTRY_COMPARE(requestsTo("PUT", "/programs/5/schedule").size(), 1);
+        const QJsonArray days = lastBodyTo("PUT", "/programs/5/schedule").value("days").toArray();
+        QCOMPARE(days.size(), 3);
+        for (const QJsonValue &day : days)
+            QVERIFY(day.toObject().value("weekday").toInt() != 4);
+    }
+
+    void routineCardsShowTheirDaysOnSetDays()
+    {
+        startOnPrograms(daysProgramJson());
+        settle();
+        const QList<QQuickItem *> cards = visibleItems("routineRow");
+        QCOMPARE(cards.size(), 2);
+        QCOMPARE(findIn(cards[0], "routineDays", true)->property("text").toString(), QStringLiteral("Mon · Thu"));
+        QCOMPARE(findIn(cards[1], "routineDays", true)->property("text").toString(), QStringLiteral("Tue · Fri"));
+        QVERIFY(!findIn(cards[0], "routineNextUp", true) && !findIn(cards[1], "routineNextUp", true));
+    }
+
+    void theHeadingLineSaysTodaysRoutineOnSetDays()
+    {
+        // Tuesday 17 November: Lower's day.
+        server->responses[path("/today")] = R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},
+ "schedule":"days","restDay":false,"today":{"routineId":51,"title":"Lower"},
+ "nextUp":{"routineId":51,"title":"Lower","items":[]},"plannedDay":"2026-11-17","crowns":[],"week":[]}})";
+        startOnPrograms(daysProgramJson());
+        QTRY_COMPARE(find("programSummary")->property("text").toString(),
+                     QStringLiteral("2 routines, on set days · Today: Lower"));
+    }
+
+    void onARestDayTheHeadingNamesTheNextDaysRoutine()
+    {
+        server->responses[path("/today")] = R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},
+ "schedule":"days","restDay":true,"today":null,
+ "nextUp":{"routineId":50,"title":"Upper","items":[]},"plannedDay":"2026-11-19","crowns":[],"week":[]}})";
+        startOnPrograms(daysProgramJson());
+        QTRY_COMPARE(find("programSummary")->property("text").toString(),
+                     QStringLiteral("2 routines, on set days · Thursday: Upper"));
     }
 
     void openingAnotherProgramClosesTheNamingCard()
@@ -2904,6 +3347,29 @@ private slots:
         QTest::keyClick(window(), Qt::Key_Return);
     }
 
+    // Upper's curl as a ramp: 135 × 10–12, 155 × 8–10, 175 × 6–8 (routine planning spec §1).
+    static QByteArray rampProgramJson()
+    {
+        QByteArray program = programJson();
+        program.replace(R"("sets":3,"repsMin":8,"repsMax":12,"targetWeight":135,)",
+                        R"("sets":3,"repsMin":null,"repsMax":null,"targetWeight":null,)");
+        program.replace(R"("restSeconds":90,"note":null}]},)",
+                        R"("restSeconds":90,"note":null,"ramp":[{"repsMin":10,"repsMax":12,"targetWeight":135},)"
+                        R"({"repsMin":8,"repsMax":10,"targetWeight":155},{"repsMin":6,"repsMax":8,"targetWeight":175}]}]},)");
+        return program;
+    }
+
+    // Types into the n-th visible field of that name (the ramp's lines share their objectNames).
+    void replaceNth(const char *name, int n, const QString &text)
+    {
+        const QList<QQuickItem *> fields = visibleItems(QLatin1String(name));
+        QVERIFY(fields.size() > n);
+        click(fields[n]);
+        QTest::keyClick(window(), Qt::Key_A, Qt::ControlModifier);
+        type(text);
+        QTest::keyClick(window(), Qt::Key_Return);
+    }
+
     void theEditorShowsItsItems()
     {
         startInTheEditor();
@@ -2928,6 +3394,160 @@ private slots:
         QCOMPARE(sent.value("targetUnit").toString(), QStringLiteral("lb"));
         QCOMPARE(sent.value("restSeconds").toInt(), 90);
         QVERIFY(sent.contains("note") && sent.value("note").isNull());
+    }
+
+    void aPlainItemSendsNoRamp()
+    {
+        startInTheEditor();
+        server->methodResponses["PUT " + path("/routine-items/500")] = programJson();
+        replaceText("itemSets", "4");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QVERIFY(sent.contains("ramp") && sent.value("ramp").isNull());
+        // A plain item shows the toggle on Same every set and no set lines.
+        QVERIFY(find("itemRampMode-same")->property("chosen").toBool());
+        QCOMPARE(countVisible("rampLine"), 0);
+    }
+
+    void aRampShowsOneLinePerSet()
+    {
+        startInTheEditor(rampProgramJson());
+        QVERIFY(find("itemRampMode-ramp")->property("chosen").toBool());
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        const QList<QQuickItem *> weights = visibleItems("rampWeight");
+        QCOMPARE(weights.size(), 3);
+        QCOMPARE(weights[0]->property("text").toString(), QStringLiteral("135"));
+        QCOMPARE(weights[2]->property("text").toString(), QStringLiteral("175"));
+        QCOMPARE(visibleItems("rampRepsMin")[1]->property("text").toString(), QStringLiteral("8"));
+        QCOMPARE(visibleItems("rampSetLabel")[1]->property("text").toString(), QStringLiteral("Set 2"));
+        // The row's own reps and weight give way to the lines; sets and rest stay.
+        QVERIFY(!findVisible("itemRepsMin") && !findVisible("itemWeight"));
+        QVERIFY(findVisible("itemSets") && findVisible("itemRest"));
+    }
+
+    void setBySetCopiesTheRowIntoEverySet()
+    {
+        startInTheEditor();
+        server->methodResponses["PUT " + path("/routine-items/500")] = rampProgramJson();
+        click(find("itemRampMode-ramp"));
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QCOMPARE(sent.value("sets").toInt(), 3);
+        QVERIFY(sent.value("repsMin").isNull() && sent.value("repsMax").isNull() && sent.value("targetWeight").isNull());
+        QCOMPARE(sent.value("targetUnit").toString(), QStringLiteral("lb"));
+        const QJsonArray ramp = sent.value("ramp").toArray();
+        QCOMPARE(ramp.size(), 3);
+        for (const QJsonValue &set : ramp)
+            QCOMPARE(set.toObject(), QJsonObject({{"repsMin", 8}, {"repsMax", 12}, {"targetWeight", 135}}));
+    }
+
+    void oneSetsWeightSendsTheWholeRamp()
+    {
+        startInTheEditor(rampProgramJson());
+        server->methodResponses["PUT " + path("/routine-items/500")] = rampProgramJson();
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        replaceNth("rampWeight", 1, "160");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonArray ramp = lastBodyTo("PUT", "/routine-items/500").value("ramp").toArray();
+        QCOMPARE(ramp.size(), 3);
+        QCOMPARE(ramp[0].toObject().value("targetWeight").toDouble(), 135.0);
+        QCOMPARE(ramp[1].toObject().value("targetWeight").toDouble(), 160.0);
+        QCOMPARE(ramp[2].toObject().value("repsMin").toInt(), 6);
+    }
+
+    void moreSetsCopyTheLastAndFewerDropIt()
+    {
+        startInTheEditor(rampProgramJson());
+        QByteArray four = rampProgramJson();
+        four.replace(R"("sets":3,)", R"("sets":4,)");
+        four.replace(R"({"repsMin":6,"repsMax":8,"targetWeight":175}])", R"({"repsMin":6,"repsMax":8,"targetWeight":175},)"
+                                                                          R"({"repsMin":6,"repsMax":8,"targetWeight":175}])");
+        server->methodResponses["PUT " + path("/routine-items/500")] = four;
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        replaceText("itemSets", "4");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QCOMPARE(sent.value("sets").toInt(), 4);
+        QJsonArray ramp = sent.value("ramp").toArray();
+        QCOMPARE(ramp.size(), 4);
+        QCOMPARE(ramp[3].toObject(), ramp[2].toObject());
+        // The answer is the four-set ramp the server now holds (a program identical to the one on screen would not
+        // rebuild the cards); two sets drop the last two lines.
+        QTRY_COMPARE(countVisible("rampLine"), 4);
+        replaceText("itemSets", "2");
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 2);
+        sent = lastBodyTo("PUT", "/routine-items/500");
+        ramp = sent.value("ramp").toArray();
+        QCOMPARE(ramp.size(), 2);
+        QCOMPARE(ramp[1].toObject().value("targetWeight").toDouble(), 155.0);
+    }
+
+    void sameEverySetKeepsTheTopSet()
+    {
+        startInTheEditor(rampProgramJson());
+        server->methodResponses["PUT " + path("/routine-items/500")] = programJson();
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        click(find("itemRampMode-same"));
+        QTRY_COMPARE(requestsTo("PUT", "/routine-items/500").size(), 1);
+        const QJsonObject sent = lastBodyTo("PUT", "/routine-items/500");
+        QVERIFY(sent.value("ramp").isNull());
+        QCOMPARE(sent.value("sets").toInt(), 3);
+        QCOMPARE(sent.value("repsMin").toInt(), 6);
+        QCOMPARE(sent.value("repsMax").toInt(), 8);
+        QCOMPARE(sent.value("targetWeight").toDouble(), 175.0);
+        QCOMPARE(sent.value("targetUnit").toString(), QStringLiteral("lb"));
+    }
+
+    void aBadSetIsCaughtUnderItsCard()
+    {
+        startInTheEditor(rampProgramJson());
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        replaceNth("rampRepsMin", 2, "9");
+        QTRY_VERIFY(findVisible("itemError"));
+        QVERIFY(requestsTo("PUT", "/routine-items/500").isEmpty());
+        QCOMPARE(visibleItems("rampRepsMin")[2]->property("text").toString(), QStringLiteral("9"));
+    }
+
+    void setBySetOnAnItemWithNoWeightAsksForEverySetsWeight()
+    {
+        // New items have no target weight; copying that into every set of a weight x reps item is refused in its own
+        // words, at the first set line, and nothing is sent.
+        QByteArray program = programJson();
+        program.replace(R"("targetWeight":135,
+  "targetUnit":"lb")", R"("targetWeight":null,"targetUnit":null)");
+        QVERIFY(!program.contains(R"("targetWeight":135)"));
+        startInTheEditor(program);
+        click(find("itemRampMode-ramp"));
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        QTRY_COMPARE(countVisible("rampLineError"), 1);
+        QCOMPARE(find("rampLineError")->property("text").toString(), QStringLiteral("Give every set a weight"));
+        // It sits under the first set's line, above the second's.
+        const QList<QQuickItem *> labels = visibleItems("rampSetLabel");
+        const qreal errorY = find("rampLineError")->mapToScene(QPointF(0, 0)).y();
+        QVERIFY(errorY > labels[0]->mapToScene(QPointF(0, 0)).y());
+        QVERIFY(errorY < labels[1]->mapToScene(QPointF(0, 0)).y());
+        QVERIFY(!findVisible("itemError"));
+        QVERIFY(requestsTo("PUT", "/routine-items/500").isEmpty());
+    }
+
+    void aTimeExerciseHasNoToggle()
+    {
+        // This test's own catalog adds Plank (id 6, measured by time); the shared catalogJson() is left alone, so
+        // the Catalog page's tile counts do not change.
+        QByteArray withPlank = catalogJson();
+        withPlank.replace(R"("steps":["Hang.","Pull."],"pictures":[]}]}})",
+                          R"("steps":["Hang.","Pull."],"pictures":[]},
+ {"id":6,"key":"Plank","source":"free-exercise-db","licence":"Unlicense","name":"Plank",
+  "category":"strength","level":"beginner","measure":"time","region":"full","removed":false,
+  "primary":["abdominals"],"secondary":[],"equipment":["bodyweight"],"steps":["Hold."],"pictures":[]}]}})");
+        server->responses[path("/catalog")] = withPlank;
+        QByteArray program = programJson();
+        program.replace(R"("exerciseId":1,)", R"("exerciseId":6,)");
+        program.replace(R"("repsMin":8,"repsMax":12,"targetWeight":135,"targetUnit":"lb","targetSeconds":null)",
+                        R"("repsMin":null,"repsMax":null,"targetWeight":null,"targetUnit":null,"targetSeconds":30)");
+        startInTheEditor(program);
+        QTRY_VERIFY(findVisible("itemSeconds"));
+        QVERIFY(!findVisible("itemRampMode-same") && !findVisible("itemRampMode-ramp"));
     }
 
     void aReversedRangeIsCaughtBeforeSending()

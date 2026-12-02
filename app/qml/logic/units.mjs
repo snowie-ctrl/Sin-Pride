@@ -1,5 +1,12 @@
 // How numbers read (spec §1). A weight or distance shows as it was entered, with its own unit; converting is for
 // milestone 3's comparisons and charts. Durations read m:ss, or h:mm:ss from an hour.
+import * as Words from "words.mjs"
+
+// One test for "this item is a ramp": a non-empty ramp. A ramp read through a QML model is not a JS Array, so
+// Array.isArray cannot be used; an empty or missing ramp is a plain item.
+export function hasRamp(item) {
+    return !!item && !!item.ramp && item.ramp.length > 0
+}
 
 export function number(value) {
     if (value === null || value === undefined || isNaN(Number(value)))
@@ -39,6 +46,9 @@ export function parseDuration(text) {
 
 // A routine item's targets in one line, as the mockups show them ("3 × 8–12 · 135 lb").
 export function target(item, measure) {
+    // A ramp reads set by set ("135 → 155 → 175 lb · 10–12 / 8–10 / 6–8", routine-planning spec section 1).
+    if (hasRamp(item))
+        return Words.rampTarget(item)
     const sets = item.sets
     if (measure === "weight_reps" || measure === "reps") {
         const reps = item.repsMin === item.repsMax ? `${item.repsMin}` : `${item.repsMin}–${item.repsMax}`

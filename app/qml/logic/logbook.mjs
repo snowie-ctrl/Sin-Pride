@@ -28,29 +28,48 @@ function card(exerciseId, itemId, measure, sets, more) {
                            item: null, note: null, sets: sets }, more || {})
 }
 
-// Plan decision 8: as many sets as planned; set n copies last time's working set n (or its last one); a target now
-// above last time's weight (a step-up taken) wins, with the bottom of the range; no last time: the targets.
+// prideRules.setTargets: one target a set, from a ramp, or the plain targets repeated `sets` times.
+export function setTargets(item) {
+    if (Units.hasRamp(item))
+        return item.ramp.map(s => ({ repsMin: s.repsMin, repsMax: s.repsMax,
+                                     weight: given(s.targetWeight) ? s.targetWeight : null,
+                                     unit: given(s.targetWeight) ? item.targetUnit : null }))
+    const one = { repsMin: item.repsMin, repsMax: item.repsMax,
+                  weight: given(item.targetWeight) ? item.targetWeight : null,
+                  unit: given(item.targetWeight) ? item.targetUnit : null }
+    const out = []
+    for (let i = 0; i < Math.max(1, item.sets || 1); ++i)
+        out.push(Object.assign({}, one))
+    return out
+}
+
+// Plan decision 8, set by set (routine-planning spec section 1): set n copies last time's working set n (or its last
+// one); set n's target weight now above what was lifted there (a step-up taken) wins, with set n's bottom rep; no last
+// time: set n's own target. A plain item's targets are the same on every set, so it fills as it always has.
 function plannedSets(item, units) {
     const last = item.last ? item.last.sets.filter(s => !s.warmup) : []
+    const lifting = item.measure === "weight_reps" || item.measure === "reps"
+    const targets = lifting ? setTargets(item) : null
     const sets = []
-    for (let i = 0; i < Math.max(1, item.sets || 1); ++i) {
+    const count = lifting ? targets.length : Math.max(1, item.sets || 1)
+    for (let i = 0; i < count; ++i) {
         const from = last.length ? last[Math.min(i, last.length - 1)] : null
         const set = emptySet(item.measure, units)
-        if (item.measure === "weight_reps" || item.measure === "reps") {
-            const target = item.targetWeight
-            const raised = given(target) && (!from || !given(from.weight)
-                                             || kg(target, item.targetUnit) > kg(from.weight, from.weightUnit) + 1e-6)
+        if (lifting) {
+            const t = targets[i]
+            const raised = given(t.weight) && (!from || !given(from.weight)
+                                               || kg(t.weight, t.unit) > kg(from.weight, from.weightUnit) + 1e-6)
             if (raised) {
-                set.weight = target
-                set.weightUnit = item.targetUnit
-                set.reps = item.repsMin
+                set.weight = t.weight
+                set.weightUnit = t.unit
+                set.reps = t.repsMin
             } else if (from) {
                 set.weight = from.weight
                 if (given(from.weight))
                     set.weightUnit = from.weightUnit
                 set.reps = from.reps
             } else {
-                set.reps = item.repsMin
+                set.reps = t.repsMin
             }
             if (item.measure === "reps" && !given(set.weight))
                 set.weightUnit = null
@@ -184,13 +203,47 @@ export function lastShort(last, measure) {
     return values.map(show).join(", ")
 }
 
-// What a step-up proposes, in words.
-export function proposal(s) {
+// A ramp step-up's new weights: each set's weight plus the shift, in the ramp's unit; [] when there is no weighted
+// ramp or no shift. Taking the step-up adds the same shift on the server (routine-planning spec section 1).
+export function shiftedWeights(item, s) {
+    if (!s || !given(s.shift) || !Units.hasRamp(item)
+            || !item.ramp.every(set => given(set.targetWeight)))
+        return []
+    return item.ramp.map(set => Math.round((Number(set.targetWeight) + Number(s.shift)) * 100) / 100)
+}
+
+// What a step-up proposes, in words. `item` is optional: with it, a shifted ramp reads as its new weights; without
+// it, as the shift itself.
+export function proposal(s, item) {
+    if (given(s.shift)) {
+        const weights = shiftedWeights(item, s)
+        return weights.length ? Words.rampWeights(weights, s.unit) : Words.rampShiftBy(Units.weight(s.shift, s.unit))
+    }
+    if (given(s.repsShift))
+        return Words.moreRepsEach(s.repsShift)
     if (given(s.weight))
         return Units.weight(s.weight, s.unit)
     if (given(s.repsMin))
         return `${s.repsMin}–${s.repsMax} reps`
     return Units.duration(s.seconds)
+}
+
+// What taking a suggestion earned, in words. A ramp's step-up goes up by the same amount on every set; its new
+// weights read in full when the item is known.
+export function earned(name, s, item) {
+    if (given(s.repsShift))
+        return Words.earnedRepsEach(name, s.repsShift)
+    if (given(s.shift) && shiftedWeights(item, s).length === 0)
+        return Words.earnedShiftBy(name, Units.weight(s.shift, s.unit))
+    return Words.earnedIt(name, proposal(s, item))
+}
+
+// The suggestion chip's words on Today and Log a workout: a ramp step-up says every set topped out; anything else
+// says what last time was ("3×12 last time: try 140 lb").
+export function chipText(item, s, measure) {
+    if (given(s.shift) || given(s.repsShift))
+        return Words.rampChip(proposal(s, item))
+    return Words.suggestionChip(lastShort(item ? item.last : null, measure), proposal(s))
 }
 
 // A record as its set was entered (spec §5: a set entered in lb shows in lb).

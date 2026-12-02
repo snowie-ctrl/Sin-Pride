@@ -26,7 +26,7 @@ TestCase {
 
     function item(changes) {
         const values = { sets: 3, repsMin: 8, repsMax: 12, targetWeight: null, targetUnit: null, targetSeconds: null,
-                         targetDistance: null, distanceUnit: null, restSeconds: null, note: "" }
+                         targetDistance: null, distanceUnit: null, restSeconds: null, note: "", ramp: null }
         for (const k in changes) values[k] = changes[k]
         return values
     }
@@ -51,13 +51,72 @@ TestCase {
             { tag: "distance no unit", m: "distance_time", c: { repsMin: null, repsMax: null, targetDistance: 5 }, field: "distanceUnit" },
             { tag: "distance zero", m: "distance_time", c: { repsMin: null, repsMax: null, targetDistance: 0, distanceUnit: "km" }, field: "targetDistance" },
             { tag: "distance nothing set", m: "distance_time", c: { repsMin: null, repsMax: null, sets: 1 }, field: "" },
+            { tag: "ramp fine", m: "weight_reps", c: { repsMin: null, repsMax: null, targetUnit: "lb",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }, { repsMin: 8, repsMax: 10, targetWeight: 155 },
+                     { repsMin: 6, repsMax: 8, targetWeight: 175 }] }, field: "" },
+            { tag: "ramp without sets", m: "weight_reps", c: { sets: null, repsMin: null, repsMax: null, targetUnit: "lb",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }] }, field: "" },
+            { tag: "bodyweight ramp", m: "reps", c: { sets: 2, repsMin: null, repsMax: null,
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: null }, { repsMin: 6, repsMax: 8, targetWeight: null }] }, field: "" },
+            { tag: "time can't ramp", m: "time", c: { repsMin: null, repsMax: null, targetSeconds: 30, sets: 1,
+              ramp: [{ repsMin: 1, repsMax: 2, targetWeight: null }] }, field: "ramp" },
+            { tag: "empty ramp", m: "weight_reps", c: { repsMin: null, repsMax: null, ramp: [] }, field: "ramp" },
+            { tag: "21 sets in a ramp", m: "reps", c: { sets: 21, repsMin: null, repsMax: null,
+              ramp: Array(21).fill({ repsMin: 5, repsMax: 5, targetWeight: null }) }, field: "ramp" },
+            { tag: "sets not the ramp's length", m: "weight_reps", c: { sets: 2, repsMin: null, repsMax: null, targetUnit: "lb",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }] }, field: "sets" },
+            { tag: "item reps with a ramp", m: "weight_reps", c: { sets: 1, repsMax: null, targetUnit: "lb",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }] }, field: "repsMin" },
+            { tag: "item weight with a ramp", m: "weight_reps", c: { sets: 1, repsMin: null, repsMax: null, targetWeight: 135,
+              targetUnit: "lb", ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }] }, field: "targetWeight" },
+            { tag: "a set's reps reversed", m: "weight_reps", c: { sets: 2, repsMin: null, repsMax: null, targetUnit: "lb",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }, { repsMin: 10, repsMax: 8, targetWeight: 155 }] }, field: "ramp" },
+            { tag: "a set's weight too much", m: "weight_reps", c: { sets: 1, repsMin: null, repsMax: null, targetUnit: "lb",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 2001 }] }, field: "ramp" },
+            { tag: "weight_reps ramp missing a weight", m: "weight_reps", c: { sets: 2, repsMin: null, repsMax: null,
+              targetUnit: "lb", ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }, { repsMin: 8, repsMax: 10, targetWeight: null }] },
+              field: "ramp", words: Words.rampNeedsWeight },
+            { tag: "reps ramp with some weights", m: "reps", c: { sets: 2, repsMin: null, repsMax: null, targetUnit: "lb",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 20 }, { repsMin: 8, repsMax: 10, targetWeight: null }] }, field: "ramp" },
+            { tag: "ramp weights with no unit", m: "weight_reps", c: { sets: 1, repsMin: null, repsMax: null,
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }] }, field: "targetUnit" },
+            { tag: "bodyweight ramp with a unit", m: "reps", c: { sets: 1, repsMin: null, repsMax: null, targetUnit: "kg",
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: null }] }, field: "targetUnit" },
+            { tag: "ramp rest too long", m: "reps", c: { sets: 1, repsMin: null, repsMax: null, restSeconds: 3601,
+              ramp: [{ repsMin: 10, repsMax: 12, targetWeight: null }] }, field: "restSeconds" },
         ]
     }
 
     function test_itemChecksMatchTheServer(data) {
         const problem = Forms.itemProblem(data.m, item(data.c))
         compare(problem.field, data.field)
-        compare(problem.words, data.field ? Words.fieldProblem(data.field) : "")
+        compare(problem.words, data.words ? data.words : data.field ? Words.fieldProblem(data.field) : "")
+    }
+
+    function test_weightRepsRampWithNoWeightsNamesTheFirstSetWithout() {
+        const bad = Forms.itemProblem("weight_reps", item({ sets: 3, repsMin: null, repsMax: null, targetUnit: null,
+            ramp: [{ repsMin: 8, repsMax: 12, targetWeight: null }, { repsMin: 8, repsMax: 12, targetWeight: null },
+                   { repsMin: 8, repsMax: 12, targetWeight: null }] }))
+        compare(bad.field, "ramp")
+        compare(bad.set, 0)
+        compare(bad.words, Words.rampNeedsWeight)
+        // Some weights and some not: the first set without one.
+        const some = Forms.itemProblem("weight_reps", item({ sets: 3, repsMin: null, repsMax: null, targetUnit: "lb",
+            ramp: [{ repsMin: 8, repsMax: 12, targetWeight: 100 }, { repsMin: 8, repsMax: 12, targetWeight: null },
+                   { repsMin: 8, repsMax: 12, targetWeight: 120 }] }))
+        compare(some.set, 1)
+        // A reps ramp with some weights keeps the "or on none" words.
+        const reps = Forms.itemProblem("reps", item({ sets: 2, repsMin: null, repsMax: null, targetUnit: "lb",
+            ramp: [{ repsMin: 8, repsMax: 12, targetWeight: 10 }, { repsMin: 8, repsMax: 12, targetWeight: null }] }))
+        compare(reps.words, Words.fieldProblem("ramp"))
+    }
+
+    function test_aRampProblemNamesItsSet() {
+        const bad = Forms.itemProblem("weight_reps", item({ sets: 3, repsMin: null, repsMax: null, targetUnit: "lb",
+            ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }, { repsMin: 8, repsMax: 10, targetWeight: 155 },
+                   { repsMin: 0, repsMax: 8, targetWeight: 175 }] }))
+        compare(bad.field, "ramp")
+        compare(bad.set, 2)
     }
 
     function test_titlesNotesAndIncrements() {

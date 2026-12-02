@@ -73,6 +73,8 @@ export function itemProblem(measure, item) {
     for (const key of targetFields)
         if (own.indexOf(key) < 0 && ["sets", "restSeconds", "note"].indexOf(key) < 0 && given(item[key]))
             return problem(key)
+    if (given(item.ramp))
+        return rampProblem(measure, item)
     if (!whole(item.sets, 1, LIMITS.sets))
         return problem("sets")
     if (given(item.restSeconds) && !whole(item.restSeconds, 0, LIMITS.rest))
@@ -109,6 +111,43 @@ export function itemProblem(measure, item) {
         if (given(item.targetSeconds) && !whole(item.targetSeconds, 1, LIMITS.seconds))
             return problem("targetSeconds")
     }
+    return fine
+}
+
+// A ramp (routine-planning spec section 1; server/prideChecks.py _rampTargets, same order). A problem in one set also
+// says which (`set`, from 0), so the editor can point at its line.
+function rampProblem(measure, item) {
+    const ramp = item.ramp
+    if (["weight_reps", "reps"].indexOf(measure) < 0)
+        return problem("ramp")
+    if (!Array.isArray(ramp) || ramp.length < 1 || ramp.length > LIMITS.sets)
+        return problem("ramp")
+    if (given(item.sets) && item.sets !== ramp.length)
+        return problem("sets")
+    for (const key of ["repsMin", "repsMax", "targetWeight"])
+        if (given(item[key]))
+            return problem(key)
+    for (let i = 0; i < ramp.length; ++i) {
+        const s = ramp[i] || {}
+        if (!whole(s.repsMin, 1, LIMITS.reps)
+                || !whole(s.repsMax, 1, LIMITS.reps) || s.repsMin > s.repsMax
+                || (given(s.targetWeight)
+                    && !(typeof s.targetWeight === "number" && s.targetWeight >= 0 && s.targetWeight <= LIMITS.weight)))
+            return Object.assign(problem("ramp"), { set: i })
+    }
+    const weights = ramp.filter(s => given(s.targetWeight)).length
+    if (measure === "weight_reps" && weights < ramp.length)
+        return { field: "ramp", words: Words.rampNeedsWeight, set: ramp.findIndex(s => !given(s.targetWeight)) }
+    if (weights > 0 && weights < ramp.length)
+        return problem("ramp")
+    if (weights > 0 && ["lb", "kg"].indexOf(item.targetUnit) < 0)
+        return problem("targetUnit")
+    if (weights === 0 && given(item.targetUnit))
+        return problem("targetUnit")
+    if (given(item.restSeconds) && !whole(item.restSeconds, 0, LIMITS.rest))
+        return problem("restSeconds")
+    if (noteProblem(item.note))
+        return problem("note")
     return fine
 }
 

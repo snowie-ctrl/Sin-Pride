@@ -39,6 +39,21 @@ TestCase {
             compare(got, data.want)
     }
 
+    function test_aRampReadsSetBySet() {
+        const ramp = { sets: 3, repsMin: null, repsMax: null, targetWeight: null, targetUnit: "lb",
+                       ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }, { repsMin: 8, repsMax: 10, targetWeight: 155 },
+                              { repsMin: 6, repsMax: 8, targetWeight: 175 }] }
+        compare(Units.target(ramp, "weight_reps"), "135 → 155 → 175 lb · 10–12 / 8–10 / 6–8")
+        compare(Units.target({ sets: 2, targetUnit: null, ramp: [{ repsMin: 10, repsMax: 12, targetWeight: null },
+                                                                 { repsMin: 6, repsMax: 8, targetWeight: null }] }, "reps"),
+                "10–12 / 6–8 reps")
+        // A plain item, with or without a null ramp, reads as before.
+        compare(Units.target({ sets: 3, repsMin: 8, repsMax: 12, targetWeight: 135, targetUnit: "lb", ramp: null }, "weight_reps"),
+                "3 × 8–12 · 135 lb")
+        compare(Units.target({ sets: 3, repsMin: 8, repsMax: 12, targetWeight: 135, targetUnit: "lb", ramp: [] }, "weight_reps"),
+                "3 × 8–12 · 135 lb")
+    }
+
     function test_targetsReadLikeTheMockups() {
         compare(Units.target({ sets: 3, repsMin: 8, repsMax: 12, targetWeight: 135, targetUnit: "lb" }, "weight_reps"),
                 "3 × 8–12 · 135 lb")

@@ -22,6 +22,10 @@ STUB_SEED=1            the stub reader starts with Upper/Lower adopted (dumbbell
 STUB_INTRO=1           the stub reader's intro is "pending", so the app opens it.
 STUB_TODAY=<date>      YYYY-MM-DD: the stub's own today: where STUB_SEED places its workouts, and the day before the
                        latest a workout may be logged on.
+STUB_PLAN=days         with STUB_SEED=1: the seeded Upper/Lower program is On set days (Mon Upper, Tue Lower, Thu
+                       Upper, Fri Lower, filled the way a switch fills them), and the first Upper exercise is a ramp
+                       (40 / 50 / 60 lb) whose last workout topped every set, so it has an open step-up that shifts
+                       the whole ramp. With STUB_TODAY on a Wednesday, Today shows the rest-day card.
 
 Every route is kept per reader in memory. Checks, rules and starters are server/'s own modules, imported here, so
 the stub can never disagree with the server on them; the rows the rules read are shaped as prideHistory reads them.
@@ -102,6 +106,14 @@ def seed(who):
     program = adopt(who, "upperLower")
     monday = rules.weekStartDate(stubToday(), "mon")
     upper, lower = program["routines"][0], program["routines"][1]
+    if os.environ.get("STUB_PLAN") == "days":
+        first = upper["items"][0] if upper["items"] else None
+        if first is not None and lookup(who, first["exerciseId"])["measure"] in checks.RAMP_MEASURES:
+            first.update(sets=3, repsMin=None, repsMax=None, targetWeight=None, targetUnit="lb",
+                         ramp=[{"repsMin": 10, "repsMax": 12, "targetWeight": 40.0},
+                               {"repsMin": 8, "repsMax": 10, "targetWeight": 50.0},
+                               {"repsMin": 6, "repsMax": 8, "targetWeight": 60.0}])
+        switchSchedule(program, "days")
     sessions = []
     for weeksBack in range(4, 0, -1):
         sessions.append((upper, monday - timedelta(weeks=weeksBack)))
@@ -123,6 +135,9 @@ def seedSets(who, item, place, n, last):
     steady, the rest climb slowly. `n` is how many of this routine's workouts came before this one."""
     measure = lookup(who, item["exerciseId"])["measure"]
     count = item["sets"]
+    if item.get("ramp"):
+        return [{"weight": 20.0 + 10 * s + 5 * n, "weightUnit": "lb",
+                 "reps": step["repsMax"] if last else step["repsMin"]} for s, step in enumerate(item["ramp"])]
     top = item["repsMax"] or 12
     if measure == "time":
         target = item["targetSeconds"] or 30
@@ -333,23 +348,64 @@ def findItem(who, itemId):
                  if i["id"] == itemId), (None, None, None))
 
 
+def programJson(program):
+    """A program as the server answers it: on set days a day whose routine was deleted (its row's routine NULL, as
+    ON DELETE SET NULL leaves it) is a rest day and not listed."""
+    shown = copy.deepcopy(program)
+    if shown["schedule"] == "days":
+        shown["days"] = [d for d in shown["days"] if d["routineId"] is not None]
+    return shown
+
+
 def answer(program):
-    return ok(copy.deepcopy(program))
+    return ok(programJson(program))
 
 
 def rows(who):
     return [{"id": p["id"], "title": p["title"], "active": p["active"], "starterKey": p["starterKey"],
-             "days": p["days"], "routineCount": len(p["routines"]), "updatedAt": p["updatedAt"]}
+             "schedule": p["schedule"], "days": programJson(p)["days"], "routineCount": len(p["routines"]),
+             "updatedAt": p["updatedAt"]}
             for p in who["programs"].values()]
+
+
+def dayRows(weekdays):
+    """Planned days as rows, none holding a routine."""
+    return [{"weekday": d, "routineId": None} for d in sorted(weekdays)]
 
 
 def addProgram(who, title, starterKey=None, days=(), routines=()):
     """`routines` are (title, items) pairs. A person's first program is the one they follow (plan decision 13)."""
     programId = newId(who)
     who["programs"][programId] = {"id": programId, "title": title, "active": not who["programs"],
-                                  "starterKey": starterKey, "days": list(days), "updatedAt": stamp(),
+                                  "starterKey": starterKey, "schedule": "rotation", "days": dayRows(days),
+                                  "updatedAt": stamp(),
                                   "routines": [{"id": newId(who), "title": t, "items": i} for t, i in routines]}
     return who["programs"][programId]
+
+
+def assignments(program):
+    """{weekday: routineId} of the days holding one of the program's routines (as prideHistory.assignmentsOf)."""
+    ids = {r["id"] for r in program["routines"]}
+    return {d["weekday"]: d["routineId"] for d in program["days"] if d["routineId"] in ids}
+
+
+def switchSchedule(program, wanted, given=None):
+    """PUT /programs/<id>/schedule's write. Days sent replace the rows (checked first, so a refusal writes
+    nothing); a switch to set days without them fills them by prideRules.seedAssignments (keeping assignments
+    stored from before); a switch to rotation without them keeps the rows, routines and all, for switching back."""
+    if given is not None:
+        if wanted == "rotation":
+            program["days"] = dayRows(checks.weekdays(given))
+        else:
+            pairs = checks.dayAssignments(given, [r["id"] for r in program["routines"]])
+            program["days"] = [{"weekday": w, "routineId": r} for w, r in pairs]
+    elif wanted == "days":
+        stored = {d["weekday"]: d["routineId"] for d in program["days"]}
+        seeded = rules.seedAssignments(sorted(stored), [r["id"] for r in program["routines"]], stored)
+        # Every planned weekday stays, as on the server: one with no routine is a rest day until it gets one.
+        program["days"] = [{"weekday": w, "routineId": r}
+                           for w, r in sorted({**dict.fromkeys(stored), **seeded}.items())]
+    program["schedule"] = wanted
 
 
 def programLimit(who):
@@ -472,6 +528,7 @@ def adopt(who, key):
         for item in routine["items"]:
             targets = dict.fromkeys(checks.TARGET_FIELDS)
             targets.update({k: item[k] for k in ("sets", "repsMin", "repsMax", "targetSeconds", "restSeconds")})
+            targets["ramp"] = None
             items.append({"id": newId(who), "exerciseId": item["exerciseId"], **targets})
         routines.append((routine["title"], items))
     for program in who["programs"].values():
@@ -547,8 +604,11 @@ def duplicateProgram(programId):
         return notFound()
     # Plan decision 14: "<title> copy", cut to the title's 60 characters; not active.
     name = source["title"][:checks.LIMITS["title"] - len(" copy")] + " copy"
-    copied = addProgram(who, name, source["starterKey"], source["days"],
-                        [(r["title"], [{**i, "id": newId(who)} for i in r["items"]]) for r in source["routines"]])
+    routines = [(r["title"], [{**copy.deepcopy(i), "id": newId(who)} for i in r["items"]]) for r in source["routines"]]
+    copied = addProgram(who, name, source["starterKey"], (), routines)
+    newIds = dict(zip([r["id"] for r in source["routines"]], [r["id"] for r in copied["routines"]]))
+    copied["days"] = [{"weekday": d["weekday"], "routineId": newIds.get(d["routineId"])} for d in source["days"]]
+    copied["schedule"] = source["schedule"]
     copied["active"] = False
     return answer(copied)
 
@@ -580,11 +640,29 @@ def setProgramDays(programId):
     program = person()["programs"].get(programId)
     if program is None:
         return notFound()
+    if program["schedule"] == "days":
+        return refuse(checks.Refusal("schedule", "this program is on set days; send its days to /schedule"))
     try:
         days = checks.weekdays(body().get("days"))
     except checks.Refusal as refusal:
         return refuse(refusal)
-    program.update(days=days, updatedAt=stamp())
+    stored = {d["weekday"]: d["routineId"] for d in program["days"]}
+    program.update(days=[{"weekday": d, "routineId": stored.get(d)} for d in sorted(days)], updatedAt=stamp())
+    return answer(program)
+
+
+@app.route(API + "/programs/<int:programId>/schedule", methods=["PUT"])
+@locked
+def setProgramSchedule(programId):
+    program = person()["programs"].get(programId)
+    if program is None:
+        return notFound()
+    data = body()
+    try:
+        switchSchedule(program, checks.schedule(data.get("schedule")), data.get("days"))
+    except checks.Refusal as refusal:
+        return refuse(refusal)
+    program["updatedAt"] = stamp()
     return answer(program)
 
 
@@ -637,6 +715,9 @@ def deleteRoutine(routineId):
     if routine is None:
         return notFound()
     program["routines"].remove(routine)
+    for day in program["days"]:
+        if day["routineId"] == routineId:
+            day["routineId"] = None
     program["updatedAt"] = stamp()
     return answer(program)
 
@@ -678,8 +759,12 @@ def addItem():
         return refuse(checks.Refusal("exerciseId", "no such exercise in the catalog or yours"))
     if len(routine["items"]) >= checks.LIMITS["items"]:
         return overLimit("item", f"at most {checks.LIMITS['items']} exercises in a routine")
-    given = {k: data[k] for k in checks.TARGET_FIELDS if k in data}
+    given = {k: data[k] for k in (*checks.TARGET_FIELDS, "ramp") if k in data}
     defaults = checks.itemDefaults(exercise["measure"], who["profile"]["goal"], who["profile"]["units"])
+    if given.get("ramp") is not None:
+        # A ramp brings its own sets, reps and weights; the item-level ones stay null (contract).
+        for key in ("sets", "repsMin", "repsMax", "targetWeight"):
+            defaults.pop(key, None)
     try:
         targets = checks.itemTargets(exercise["measure"], {**defaults, **given})
     except checks.Refusal as refusal:
@@ -700,7 +785,16 @@ def editItem(itemId):
         targets = checks.itemTargets(lookup(who, item["exerciseId"])["measure"], body())
     except checks.Refusal as refusal:
         return refuse(refusal)
+    changed = (item.get("ramp") is None) != (targets["ramp"] is None) or \
+        (targets["ramp"] is not None and item["targetUnit"] != targets["targetUnit"])
     item.update(targets)
+    if changed:
+        # Turning Set by set on or off (or changing a ramp's unit) withdraws the item's open step-up; then the item
+        # is settled again (spec §1), as the server does.
+        for s in who["suggestions"]:
+            if s["itemId"] == itemId and s["state"] == "open" and s["kind"] == "increase":
+                s["state"] = "withdrawn"
+        recalc(who, [itemId])
     program["updatedAt"] = stamp()
     return answer(program)
 
@@ -748,8 +842,12 @@ def rotationOf(who):
     return program, rules.nextUp([r["id"] for r in program["routines"]], latest["routineId"] if latest else None)
 
 
-def nextUpOf(who):
+def nextUpOf(who, day):
+    """The result card's next up: on set days the routine of the first assigned day after `day` (the workout's
+    date); in rotation the routine after the latest workout's."""
     program, nextId = rotationOf(who)
+    if program is not None and program["schedule"] == "days":
+        nextId = rules.nextScheduledAfter(day, assignments(program))
     if nextId is None:
         return None
     return {"routineId": nextId, "title": next(r["title"] for r in program["routines"] if r["id"] == nextId)}
@@ -795,7 +893,7 @@ def recalc(who, itemIds):
         exercise = lookup(who, item["exerciseId"])
         ruled = {"id": itemId, "measure": exercise["measure"], "region": exercise["region"], "sets": item["sets"],
                  "repsMin": item["repsMin"], "repsMax": item["repsMax"], "targetWeight": item["targetWeight"],
-                 "targetUnit": item["targetUnit"], "targetSeconds": item["targetSeconds"]}
+                 "targetUnit": item["targetUnit"], "targetSeconds": item["targetSeconds"], "ramp": item.get("ramp")}
         mine = [s for s in who["suggestions"] if s["itemId"] == itemId]
         withdraw, create = rules.suggestionFor(ruled, rowsOf(who, itemIds={itemId}), profile, mine)
         for s in mine:
@@ -861,7 +959,7 @@ def resultOf(who, w):
     return {"workout": workoutJson(who, w),
             "crowns": rules.crownsOf(w["id"], logged, measuresIn(who, logged), who["profile"]["units"]),
             "suggestions": [dict(s) for s in who["suggestions"] if s["basedOn"] == w["id"] and s["state"] == "open"],
-            "nextUp": nextUpOf(who)}
+            "nextUp": nextUpOf(who, w["performedOn"])}
 
 
 def findWorkout(who, workoutId):
@@ -870,6 +968,16 @@ def findWorkout(who, workoutId):
 
 def closedAnswer():
     return jsonify({"status": "closed", "message": "that suggestion is no longer open"}), 409
+
+
+def weekOf(day, weekStart, weekdays, done, assigned, titles):
+    """rules.week with each day's routine named: on set days every day carries its weekday's routine, past days
+    included; in rotation none does."""
+    days = rules.week(day, weekStart, weekdays, done, assigned)
+    for entry in days:
+        routineId = entry.pop("routineId", None)
+        entry["routine"] = {"routineId": routineId, "title": titles[routineId]} if routineId is not None else None
+    return days
 
 
 @app.route(API + "/today", methods=["GET"])
@@ -886,19 +994,31 @@ def today():
     crowns = rules.latestCrowns(logged, measuresIn(who, logged), who["profile"]["units"]) if logged else []
     program, nextId = rotationOf(who)
     if program is None:
-        return ok({"program": None, "nextUp": None, "plannedDay": None,
-                   "week": rules.week(day, weekStart, set(), done), "crowns": crowns})
+        return ok({"program": None, "schedule": None, "restDay": False, "today": None, "nextUp": None,
+                   "plannedDay": None, "week": weekOf(day, weekStart, set(), done, None, {}), "crowns": crowns})
     routines = program["routines"]
+    titles = {r["id"]: r["title"] for r in routines}
+    loggedToday = day in done
+    if program["schedule"] == "days":
+        assigned = assignments(program)
+        planned, nextId = rules.scheduledNextUp(day, assigned, loggedToday)
+        restDay = rules.restDay(day, assigned, loggedToday)
+        todayId = assigned.get(day.weekday())
+        weekdays = set(assigned)
+    else:
+        assigned, restDay, todayId = None, False, None
+        weekdays = {d["weekday"] for d in program["days"]} if routines else set()
+        planned = rules.plannedDay(day, weekdays, loggedToday) if routines else None
     nextUp = None
     if nextId is not None:
         routine = next(r for r in routines if r["id"] == nextId)
         nextUp = {"routineId": nextId, "title": routine["title"],
                   "items": [draftItem(who, i, logged) for i in routine["items"]]}
-    weekdays = set(program["days"]) if routines else set()
-    planned = rules.plannedDay(day, weekdays, day in done) if routines else None
-    return ok({"program": {"id": program["id"], "title": program["title"]}, "nextUp": nextUp,
-               "plannedDay": planned.isoformat() if planned else None,
-               "week": rules.week(day, weekStart, weekdays, done), "crowns": crowns})
+    return ok({"program": {"id": program["id"], "title": program["title"]}, "schedule": program["schedule"],
+               "restDay": restDay,
+               "today": {"routineId": todayId, "title": titles[todayId]} if todayId is not None else None,
+               "nextUp": nextUp, "plannedDay": planned.isoformat() if planned else None,
+               "week": weekOf(day, weekStart, weekdays, done, assigned, titles), "crowns": crowns})
 
 
 @app.route(API + "/routines", methods=["GET"])
@@ -909,11 +1029,27 @@ def routineMenu():
                 "active": p["active"]} for p in programs for r in p["routines"]])
 
 
+def routineForDate(who, day):
+    """GET /workouts/draft?date=: on set days the date's routine or, on a rest date, the first assigned day's after
+    it; in rotation next up; None with no active program or nothing to follow."""
+    program, nextId = rotationOf(who)
+    if program is None:
+        return None
+    if program["schedule"] == "days":
+        return rules.scheduledNextUp(day, assignments(program), False)[1]
+    return nextId
+
+
 @app.route(API + "/workouts/draft", methods=["GET"])
 def draftOf():
     who = person()
     try:
-        routineId = checks.idOf(request.args.get("routineId", type=int), "routineId")
+        if request.args.get("routineId") is None and request.args.get("date") is not None:
+            routineId = routineForDate(who, checks.isoDate(request.args.get("date")))
+            if routineId is None:
+                return jsonify({"status": "ok", "data": None}), 200
+        else:
+            routineId = checks.idOf(request.args.get("routineId", type=int), "routineId")
     except checks.Refusal as refusal:
         return refuse(refusal)
     program, routine = findRoutine(who, routineId)
@@ -985,7 +1121,7 @@ def deleteWorkout(workoutId):
         if s["basedOn"] == workoutId:
             s["basedOn"] = None                       # as ON DELETE SET NULL
     recalc(who, [e["itemId"] for e in existing["exercises"]])
-    return ok({"deleted": workoutId, "nextUp": nextUpOf(who)})
+    return ok({"deleted": workoutId, "nextUp": nextUpOf(who, existing["performedOn"])})
 
 
 @app.route(API + "/progress/<int:exerciseId>", methods=["GET"])
@@ -1026,7 +1162,14 @@ def acceptSuggestion(suggestionId):
     if s["kind"] != "increase":
         return refuse(checks.Refusal("kind", "a stall is noted, not taken"))
     program, _, item = findItem(who, s["itemId"])
-    if s["weight"] is not None:
+    if s.get("shift") is not None:
+        for step in item["ramp"] or []:
+            step["targetWeight"] = round(step["targetWeight"] + s["shift"], 2)
+    elif s.get("repsShift") is not None:
+        for step in item["ramp"] or []:
+            step["repsMin"] += s["repsShift"]
+            step["repsMax"] += s["repsShift"]
+    elif s["weight"] is not None:
         item.update(targetWeight=s["weight"], targetUnit=s["unit"])
     elif s["repsMin"] is not None:
         item.update(repsMin=s["repsMin"], repsMax=s["repsMax"])

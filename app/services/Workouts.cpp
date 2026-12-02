@@ -1,6 +1,7 @@
 #include "services/Workouts.h"
 
 #include <QJsonArray>
+#include <QJsonValue>
 #include <QJsonObject>
 #include <QUrlQuery>
 #include <QUuid>
@@ -34,7 +35,7 @@ void Workouts::loadRoutines()
     });
 }
 
-void Workouts::startNew(int routineId)
+int Workouts::beginDraft(int routineId, bool loading)
 {
     // A new log replaces whatever was open; only the latest draft asked for may answer.
     const int seq = ++m_draftSeq;
@@ -46,19 +47,41 @@ void Workouts::startNew(int routineId)
     m_routineId = routineId;
     m_draft.clear();
     m_draftError.clear();
-    m_draftLoading = routineId > 0;
+    m_draftLoading = loading;
     emit draftChanged();
+    return seq;
+}
+
+void Workouts::startNew(int routineId)
+{
+    const int seq = beginDraft(routineId, routineId > 0);
     if (routineId <= 0)
         return;
-    const int generation = m_generation;
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("routineId"), QString::number(routineId));
+    fetchDraft(query, seq);
+}
+
+void Workouts::startForDate(const QString &date)
+{
+    const int seq = beginDraft(0, true);
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("date"), date);
+    fetchDraft(query, seq);
+}
+
+void Workouts::fetchDraft(const QUrlQuery &query, int seq)
+{
+    const int generation = m_generation;
     m_api.get(QStringLiteral("/workouts/draft"), query, [this, generation, seq](const Api::Result &result) {
         if (generation != m_generation || seq != m_draftSeq)
             return;
         m_draftLoading = false;
         if (result.ok) {
-            m_draft = result.object.value("data").toObject().toVariantMap();
+            const QJsonValue data = result.object.value("data");
+            m_draft = data.isObject() ? data.toObject().toVariantMap() : QVariantMap();
+            if (data.isObject() && m_draft.contains("routineId"))
+                m_routineId = m_draft.value("routineId").toInt();
         } else {
             m_draftError = refusalOf(result);
             emit failed(QStringLiteral("draft"), m_draftError, QString());

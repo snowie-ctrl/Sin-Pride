@@ -27,6 +27,15 @@ Rectangle {
         return t && t.program && t.nextUp && t.program.id === Programs.currentId ? t.nextUp : null
     }
     readonly property int nextUpId: root.nextUp ? root.nextUp.routineId : 0
+    // Routine planning spec §2: a program is In rotation or On set days. Days are [{weekday, routineId}]; in
+    // rotation only the weekdays count.
+    readonly property bool onSetDays: root.hasCurrent && root.current.schedule === "days"
+    readonly property var currentDays: root.hasCurrent && root.current.days !== undefined ? root.current.days : []
+    // Today's answer for the followed program, when it is this one: its own routine today, or the next day's.
+    readonly property var todayOfThis: {
+        const t = Programs.today
+        return t && t.program && t.program.id === Programs.currentId ? t : null
+    }
 
     property string problem: ""
     property string notice: ""
@@ -67,13 +76,41 @@ Rectangle {
     readonly property int mosaicCellHeight: Math.round(mosaicCell * 2 / 3)
     readonly property int cardPad: Math.round(14 * Preferences.sizeScale)
 
+    // The weekdays of a days list ([{weekday, routineId}]), in the person's week order: "Mon, Tue, Thu, Fri".
     function daysText(days) {
-        return root.weekOrder.filter(d => days.indexOf(d) >= 0).map(Words.weekdayShort).join(", ")
+        const weekdays = days.map(d => d.weekday)
+        return root.weekOrder.filter(d => weekdays.indexOf(d) >= 0).map(Words.weekdayShort).join(", ")
     }
 
     function rowSubtitle(row) {
         const days = daysText(row.days || [])
         return Words.routineCount(row.routineCount) + (days.length > 0 ? " · " + days : "")
+    }
+
+    // A routine's days on set days, in week order: "Mon · Thu".
+    function routineDaysText(routineId) {
+        return root.weekOrder.filter(d => root.currentDays.some(x => x.weekday === d && x.routineId === routineId))
+                             .map(Words.weekdayShort).join(" · ")
+    }
+
+    // The weekday (0 = Monday) of a YYYY-MM-DD date.
+    function weekdayOf(iso) {
+        const [y, m, d] = String(iso).split("-").map(Number)
+        return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+    }
+
+    // The heading's line: its routines and next up in rotation; on set days, today's routine or the next day's.
+    function summaryText() {
+        if (!root.onSetDays)
+            return Words.routinesInRotation(root.routines.length)
+                   + (root.nextUp ? " · " + Words.nextUpRoutine(root.nextUp.title) : "")
+        const t = root.todayOfThis
+        let tail = ""
+        if (t && t.today)
+            tail = " · " + Words.todayRoutine(t.today.title)
+        else if (t && t.nextUp && t.plannedDay)
+            tail = " · " + Words.dayRoutine(root.weekdayOf(t.plannedDay), t.nextUp.title)
+        return Words.routinesOnSetDays(root.routines.length) + tail
     }
 
     function setTotal(routine) {
@@ -337,6 +374,7 @@ Rectangle {
                             font.pixelSize: Preferences.sHeading
                         }
                         Text {
+                            objectName: "programRowSubtitle"
                             width: parent.width
                             text: root.rowSubtitle(programRow.modelData)
                             wrapMode: Text.WordWrap
@@ -498,8 +536,7 @@ Rectangle {
                             objectName: "programSummary"
                             width: parent.width
                             wrapMode: Text.WordWrap
-                            text: Words.routinesInRotation(root.routines.length)
-                                  + (root.nextUp ? " · " + Words.nextUpRoutine(root.nextUp.title) : "")
+                            text: root.summaryText()
                             color: Preferences.textSecondary
                             font.family: Preferences.appFont
                             font.pixelSize: Preferences.sHeading
@@ -536,21 +573,38 @@ Rectangle {
                     }
                 }
 
-                // ---- Planned days ----
+                // ---- How the program runs: In rotation | On set days, then its days ----
                 Column {
                     width: parent.width
                     spacing: Preferences.sGapS
+                    Segmented {
+                        prefix: "schedule"
+                        options: [{ value: "rotation", label: Words.inRotation }, { value: "days", label: Words.onSetDays }]
+                        current: root.onSetDays ? "days" : "rotation"
+                        onPicked: value => Programs.setSchedule(Programs.currentId, value, null)
+                    }
+                    Item { width: 1; height: Preferences.sGapS }
                     Eyebrow { text: Words.plannedDays }
                     DayChips {
+                        visible: !root.onSetDays
                         chipWidth: Math.round(52 * Preferences.sizeScale)
                         chipHeight: Math.round(36 * Preferences.sizeScale)
-                        days: root.hasCurrent && root.current.days !== undefined ? root.current.days : []
+                        days: root.currentDays.map(d => d.weekday)
                         weekStart: root.weekStart
                         onChanged: days => Programs.setDays(Programs.currentId, days)
                     }
+                    DaySlots {
+                        visible: root.onSetDays
+                        width: Math.min(parent.width, Math.round(7 * 110 * Preferences.sizeScale))
+                        days: root.currentDays.filter(d => d.routineId)
+                        routines: root.routines.map(r => ({ id: r.id, title: r.title }))
+                        weekStart: root.weekStart
+                        onChanged: days => Programs.setSchedule(Programs.currentId, "days", days)
+                    }
                     Text {
+                        objectName: "daysHint"
                         width: parent.width
-                        text: Words.plannedDaysHint
+                        text: root.onSetDays ? Words.setDaysHint : Words.plannedDaysHint
                         wrapMode: Text.WordWrap
                         color: Preferences.textMuted
                         font.family: Preferences.appFont
@@ -562,7 +616,10 @@ Rectangle {
                 Column {
                     width: parent.width
                     spacing: Preferences.sGapS
-                    Eyebrow { text: Words.routinesTitle }
+                    Eyebrow {
+                        objectName: "routinesHeading"
+                        text: root.onSetDays ? Words.routinesByDay : Words.routinesTitle
+                    }
 
                     Text {
                         objectName: "routinesEmpty"
@@ -592,7 +649,7 @@ Rectangle {
                                 readonly property var items: card.modelData.items || []
                                 readonly property bool dragging: root.dragFrom === card.index
                                 readonly property bool dropHere: root.dragFrom >= 0 && !card.dragging && root.dragTarget === card.index
-                                readonly property bool isNext: card.modelData.id === root.nextUpId
+                                readonly property bool isNext: !root.onSetDays && card.modelData.id === root.nextUpId
                                 objectName: "routineRow"
                                 width: root.routineCardWidth
                                 height: 2 + mosaic.height + bodyBox.height
@@ -718,6 +775,12 @@ Rectangle {
                                         id: side
                                         anchors { right: parent.right; rightMargin: root.cardPad; verticalCenter: parent.verticalCenter }
                                         spacing: Preferences.sGapS
+                                        Pill {
+                                            objectName: "routineDays"
+                                            visible: root.onSetDays && text.length > 0
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: root.onSetDays ? root.routineDaysText(card.modelData.id) : ""
+                                        }
                                         Pill {
                                             objectName: "routineNextUp"
                                             visible: card.isNext

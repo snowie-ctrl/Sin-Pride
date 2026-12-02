@@ -35,17 +35,56 @@ def weekStartDate(today, weekStart):
     return today - timedelta(days=back)
 
 
-def week(today, weekStart, weekdays, doneDates):
+def week(today, weekStart, weekdays, doneDates, assignments=None):
     """The 7 days of the week holding today (plan decision 22): done from any workout that day; planned only today
-    and later, and never on a done day, so a past planned day with no workout shows nothing."""
+    and later, and never on a done day, so a past planned day with no workout shows nothing. On set days
+    (`assignments`, routine planning spec §2) planned means an assigned weekday and each day names its routine, past
+    ones included: a name, never a mark."""
+    planning = weekdays if assignments is None else set(assignments)
     first = weekStartDate(today, weekStart)
     days = []
     for n in range(7):
         day = first + timedelta(days=n)
         done = day in doneDates
-        days.append({"date": day.isoformat(), "weekday": day.weekday(), "done": done,
-                     "planned": not done and day >= today and day.weekday() in weekdays})
+        entry = {"date": day.isoformat(), "weekday": day.weekday(), "done": done,
+                 "planned": not done and day >= today and day.weekday() in planning}
+        if assignments is not None:
+            entry["routineId"] = assignments.get(day.weekday())
+        days.append(entry)
     return days
+
+
+# ---- Set days (routine planning spec §2). `assignments` is {weekday: routineId} for the weekdays that hold a
+# routine; every other weekday is a rest day. The calendar decides: nothing a past day held or didn't changes a later
+# day. ----
+
+def scheduledNextUp(today, assignments, loggedToday):
+    """The first day from today whose weekday holds a routine, and that routine; today counts unless a workout is
+    already logged today. (None, None) when no weekday holds one."""
+    day = plannedDay(today, set(assignments), loggedToday)
+    return (day, assignments[day.weekday()]) if day else (None, None)
+
+
+def restDay(today, assignments, loggedToday):
+    """Today holds no routine and nothing is logged today (Today's rest-day card)."""
+    return not loggedToday and today.weekday() not in assignments
+
+
+def nextScheduledAfter(day, assignments):
+    """The routine of the first assigned day after `day` (the result card's next up), or None."""
+    following = plannedDay(day + timedelta(days=1), set(assignments), False)
+    return assignments[following.weekday()] if following else None
+
+
+def seedAssignments(weekdays, routineIds, stored):
+    """Switching to set days: the assignments stored from before when any still names a routine of the program;
+    otherwise the planned weekdays filled with the routines in rotation order, round and round."""
+    kept = {weekday: routineId for weekday, routineId in stored.items() if routineId in routineIds}
+    if kept:
+        return kept
+    if not routineIds:
+        return {}
+    return {weekday: routineIds[n % len(routineIds)] for n, weekday in enumerate(sorted(weekdays))}
 
 
 # ---- Units (spec §5: comparisons convert to kg internally; shown as entered) ----
@@ -316,7 +355,7 @@ def recent(rows, limit=5):
 
 STEP = {"lb": 5.0, "kg": 2.5}
 MAX_WEIGHT = 2000
-PROPOSAL_FIELDS = ("weight", "unit", "repsMin", "repsMax", "seconds")
+PROPOSAL_FIELDS = ("weight", "unit", "repsMin", "repsMax", "seconds", "shift", "repsShift")
 
 
 def roundToStep(value, unit):
@@ -325,12 +364,49 @@ def roundToStep(value, unit):
     return math.floor(value / step + 0.5) * step
 
 
+def setTargets(item):
+    """Any routine item as its sets' targets (routine planning spec §1): a ramp's own sets, or `sets` copies of a
+    plain item's one target, so the step-up and the fill read one shape."""
+    if item.get("ramp"):
+        return [{"repsMin": s["repsMin"], "repsMax": s["repsMax"], "weight": s["targetWeight"]} for s in item["ramp"]]
+    return [{"repsMin": item.get("repsMin"), "repsMax": item.get("repsMax"), "weight": item.get("targetWeight")}
+            for _ in range(item["sets"])]
+
+
+def _increment(item, profile, unit):
+    """The profile's increment for the item's region (spec §5), in `unit`."""
+    step = profile["upperIncrement"] if item["region"] in ("upper", "full") else profile["lowerIncrement"]
+    return step if profile["units"] == unit else fromKg(toKg(step, profile["units"]), unit)
+
+
+def _rampIncrease(item, working, profile):
+    """A ramp's step-up (routine planning spec §1): working set n reached set n's top at or above set n's weight, for
+    every set; then the whole ramp shifts by one rounded increment (at least one step), or a bodyweight ramp's ranges
+    go up by 2. Nothing when any set would pass 2,000 or 100 reps."""
+    targets, unit = setTargets(item), item["targetUnit"]
+    for target, done in zip(targets, working):
+        if (done["reps"] or 0) < target["repsMax"]:
+            return None
+        if target["weight"] is not None and (
+                done["weight"] is None
+                or toKg(done["weight"], done["weightUnit"]) < toKg(target["weight"], unit) - 1e-6):
+            return None
+    if targets[0]["weight"] is None:
+        return None if any(t["repsMax"] + 2 > 100 for t in targets) else {"repsShift": 2}
+    shift = max(roundToStep(_increment(item, profile, unit), unit), STEP[unit])
+    if any(float(t["weight"]) + shift > MAX_WEIGHT for t in targets):
+        return None
+    return {"shift": float(shift), "unit": unit}
+
+
 def increase(item, sets, profile):
     """The step-up the item's latest workout earned (spec §5), as the proposed targets, or None. `sets` are that
     workout's rows for the item."""
     working = [s for s in sets if not s["warmup"]]
     if len(working) < item["sets"]:
         return None                                   # plan decision 14: a full session
+    if item.get("ramp"):
+        return _rampIncrease(item, working, profile)
     measure = item["measure"]
     if measure == "time":
         target = item["targetSeconds"]
@@ -355,9 +431,7 @@ def increase(item, sets, profile):
     else:
         lightest = min(working, key=lambda s: toKg(s["weight"], s["weightUnit"]))
         base, unit = float(lightest["weight"]), lightest["weightUnit"]
-    step = profile["upperIncrement"] if item["region"] in ("upper", "full") else profile["lowerIncrement"]
-    if profile["units"] != unit:
-        step = fromKg(toKg(step, profile["units"]), unit)
+    step = _increment(item, profile, unit)
     proposed = roundToStep(base + step, unit)
     if proposed <= base + 1e-9:
         # Plan decision 15: always at least one step above the base, however small the increment.

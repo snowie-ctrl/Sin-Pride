@@ -62,7 +62,8 @@ void Progress::decide(int suggestionId, const QString &verb, const QString &what
         if (!result.ok) {
             const bool closed = result.httpStatus == 409
                                 && result.object.value("status").toString() == QLatin1String("closed");
-            emit failed(verb, closed ? QStringLiteral("closed") : refusalOf(result));
+            const QString code = closed ? QStringLiteral("closed") : refusalOf(result);
+            emit failed(verb, code, code == QLatin1String("invalid") ? result.object.value("field").toString() : QString());
             return;
         }
         emit decided(suggestionId, what, result.object.value("data").toObject().value("programId").toInt());

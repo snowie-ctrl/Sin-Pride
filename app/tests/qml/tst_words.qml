@@ -159,4 +159,59 @@ TestCase {
         compare(Words.weekBarDay("2026-03-01"), "1 Mar")
         verify(Words.progressEmptyWhat.length > 0)
     }
+
+    function test_routinePlanningWords() {
+        compare(Words.sameEverySet, "Same every set")
+        compare(Words.setBySet, "Set by set")
+        compare(Words.setNumber(2), "Set 2")
+        compare(Words.inRotation, "In rotation")
+        compare(Words.onSetDays, "On set days")
+        compare(Words.routinesByDay, "Routines, by day")
+        compare(Words.restDayEyebrow, "Rest day")
+        compare(Words.restWord, "Rest")
+        compare(Words.restDayLine, "Muscles grow on days like this.")
+        compare(Words.todayRoutine("Upper"), "Today: Upper")
+        compare(Words.dayRoutine(3, "Upper"), "Thursday: Upper")
+        compare(Words.setDaysHint, "Each day shows its own routine; the days between are for resting.")
+        compare(Words.routinesOnSetDays(2), "2 routines, on set days")
+        compare(Words.routinesOnSetDays(1), "1 routine, on set days")
+    }
+
+    function test_rampWords() {
+        const ramp = { targetUnit: "lb", ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 },
+                                                { repsMin: 8, repsMax: 10, targetWeight: 155 },
+                                                { repsMin: 6, repsMax: 8, targetWeight: 175 }] }
+        compare(Words.rampTarget(ramp), "135 → 155 → 175 lb · 10–12 / 8–10 / 6–8")
+        const bodyweight = { targetUnit: null, ramp: [{ repsMin: 10, repsMax: 12, targetWeight: null },
+                                                      { repsMin: 8, repsMax: 8, targetWeight: null }] }
+        compare(Words.rampTarget(bodyweight), "10–12 / 8 reps")
+        compare(Words.rampTarget({ targetUnit: "kg", ramp: [{ repsMin: 5, repsMax: 5, targetWeight: 62.5 }] }), "62.5 kg · 5")
+        compare(Words.rampWeights([140, 160, 180], "lb"), "140 → 160 → 180 lb")
+        compare(Words.rampShiftBy("5 lb"), "+5 lb on every set")
+        compare(Words.moreRepsEach(2), "2 more reps on each")
+        compare(Words.rampChip("140 → 160 → 180 lb"), "Every set topped out: try 140 → 160 → 180 lb")
+        compare(Words.rampRepsChip, "Every set topped out: try 2 more reps on each")
+        compare(Words.earnedIt("Bench press", Words.rampWeights([140, 160, 180], "lb")),
+                "Earned it: Bench press goes to 140 → 160 → 180 lb.")
+        compare(Words.earnedRepsEach("Pull-up", 2), "Earned it: Pull-up goes up 2 reps on every set.")
+        compare(Words.earnedShiftBy("Bench press", "5 lb"), "Earned it: Bench press goes up 5 lb on every set.")
+        compare(Words.rampNeedsWeight, "Give every set a weight")
+        compare(Words.fieldProblem("shift"), "Your sets changed since; this step-up no longer fits")
+        verify(Words.fieldProblem("ramp") !== Words.fieldProblem("made-up"))
+        verify(Words.fieldProblem("schedule") !== Words.fieldProblem("made-up"))
+    }
+
+    function test_routinePlanningFunctionsNeverShame() {
+        const banned = ["missed", "fail", "guilt", "lazy", "should have", "behind", "skip a day", "late", "overdue"]
+        const said = [Words.setNumber(3), Words.todayRoutine("Lower"), Words.dayRoutine(0, "Upper"),
+                      Words.routinesOnSetDays(4), Words.rampShiftBy("2.5 kg"), Words.moreRepsEach(2),
+                      Words.rampChip("x"), Words.rampWeights([1], "kg"), Words.fieldProblem("ramp"),
+                      Words.fieldProblem("schedule"),
+                      Words.earnedRepsEach("x", 2), Words.earnedShiftBy("x", "5 lb"), Words.rampNeedsWeight,
+                      Words.fieldProblem("shift"),
+                      Words.rampTarget({ targetUnit: null, ramp: [{ repsMin: 1, repsMax: 2, targetWeight: null }] })]
+        for (const text of said)
+            for (const word of banned)
+                verify(text.toLowerCase().indexOf(word) < 0, text + " says " + word)
+    }
 }

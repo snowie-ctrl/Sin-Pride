@@ -69,7 +69,17 @@ def test_anUnexpectedErrorIsAFailLineToo(smoke, monkeypatch):
 def test_theStepsAreTheOnesTheReadmeLists(smoke):
     assert [name for name, _ in smoke.steps()] == smoke.STEP_NAMES == [
         "timezone", "seed", "signup", "tokens", "catalog", "program", "today", "log", "crown", "list", "edit",
-        "records", "accept", "delete", "hidden", "own", "stranger", "signout"]
+        "records", "accept", "delete", "hidden", "own", "ramp", "rampStep", "setDays", "todayDays", "dayGone",
+        "stranger", "signout"]
+
+
+def test_theReadmeListsEveryStep(smoke):
+    import pathlib
+    readme = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    assert f"runs {len(smoke.STEP_NAMES)} steps" in readme
+    listed = readme.split(f"runs {len(smoke.STEP_NAMES)} steps against a real MySQL scratch database: ")[1]
+    listed = " ".join(listed.split("\n\n")[0].split()).rstrip(".")
+    assert listed.split(", ") == smoke.STEP_NAMES
 
 
 def test_theSmokeBatchPassesTheImportChecks(smoke):

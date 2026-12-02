@@ -176,7 +176,8 @@ def steps():
         flipped = call(client, "POST", f"{R}/routines/reorder", {"programId": pid, "order": [b, a]}, token=t)["data"]
         check([r["id"] for r in flipped["routines"]] == [b, a], "the reorder did not stick")
         made = call(client, "POST", f"{R}/routines/reorder", {"programId": pid, "order": [a, b]}, token=t)["data"]
-        check(made["days"] == [0, 2, 4], f"days: {made['days']}")
+        check([d["weekday"] for d in made["days"]] == [0, 2, 4] and made["schedule"] == "rotation",
+              f"days: {made['days']}")
         squat = made["routines"][0]["items"][0]
         state.update(program=pid, a=a, b=b, squatItem=squat["id"])
         return "program, two routines, two items, days, reorder"
@@ -277,6 +278,77 @@ def steps():
         check(gone["hidden"] is True, f"delete: {gone}")
         return "logged, then hidden on delete"
 
+    def ramp(client, state):
+        t, ids = state["user"]["token"], state["ids"]
+        made = call(client, "POST", f"{R}/routine-items", {
+            "routineId": state["a"], "exerciseId": ids["Smoke_Curl"], "targetUnit": "lb",
+            "ramp": [{"repsMin": 10, "repsMax": 12, "targetWeight": 20}, {"repsMin": 8, "repsMax": 10, "targetWeight": 30},
+                     {"repsMin": 6, "repsMax": 8, "targetWeight": 40}]}, token=t)["data"]
+        curl = next(i for i in made["routines"][0]["items"] if i["exerciseId"] == ids["Smoke_Curl"])
+        check(curl["sets"] == 3 and [s["targetWeight"] for s in curl["ramp"]] == [20, 30, 40], f"ramp: {curl}")
+        stored = sql("SELECT SetNo, RepsMin, RepsMax, TargetWeight FROM RoutineItemSets WHERE ItemID = %s "
+                     "ORDER BY SetNo", (curl["id"],))
+        check([(r["SetNo"], r["RepsMax"], float(r["TargetWeight"])) for r in stored] == [(1, 12, 20.0), (2, 10, 30.0),
+              (3, 8, 40.0)], f"RoutineItemSets: {stored}")
+        row = sql("SELECT RepsMin, RepsMax, TargetWeight, TargetUnit FROM RoutineItems WHERE ItemID = %s",
+                  (curl["id"],), one=True)
+        check(row["RepsMin"] is None and row["TargetWeight"] is None and row["TargetUnit"] == "lb",
+              f"the item's own row: {row}")
+        state["curlItem"] = curl["id"]
+        return "a curl ramp 20/30/40 lb: three set rows, the item's own reps and weight NULL"
+
+    def rampStep(client, state):
+        t, ids = state["user"]["token"], state["ids"]
+        saved = call(client, "POST", f"{R}/workouts", workout(today, state["a"], ids["Smoke_Curl"], state["curlItem"],
+                     [(20, 12), (30, 10), (40, 8)]), token=t)["data"]
+        shifts = [s for s in saved["suggestions"] if s["itemId"] == state["curlItem"]]
+        check(shifts and shifts[0]["shift"] == 5 and shifts[0]["unit"] == "lb" and shifts[0]["weight"] is None,
+              f"step-up: {saved['suggestions']}")
+        row = sql("SELECT ProposedShift, ProposedWeight FROM Suggestions WHERE SuggestionID = %s", (shifts[0]["id"],),
+                  one=True)
+        check(float(row["ProposedShift"]) == 5.0 and row["ProposedWeight"] is None, f"the suggestion row: {row}")
+        call(client, "POST", f"{R}/suggestions/{shifts[0]['id']}/accept", token=t)
+        prog = call(client, "GET", f"{R}/programs/{state['program']}", token=t)["data"]
+        curl = next(i for i in prog["routines"][0]["items"] if i["id"] == state["curlItem"])
+        check([s["targetWeight"] for s in curl["ramp"]] == [25, 35, 45], f"after taking it: {curl['ramp']}")
+        return "every set topped out: a +5 lb shift, taken: 25/35/45 lb"
+
+    def setDays(client, state):
+        t, a, b, pid = state["user"]["token"], state["a"], state["b"], state["program"]
+        made = call(client, "PUT", f"{R}/programs/{pid}/schedule", {"schedule": "days"}, token=t)["data"]
+        want = [{"weekday": 0, "routineId": a}, {"weekday": 2, "routineId": b}, {"weekday": 4, "routineId": a}]
+        check(made["schedule"] == "days" and made["days"] == want, f"seeded: {made['schedule']} {made['days']}")
+        refused = call(client, "PUT", f"{R}/programs/{pid}/days", {"days": [1]}, token=t, expect=400)
+        check(refused["field"] == "schedule", f"/days on set days: {refused}")
+        row = sql("SELECT Schedule FROM Programs WHERE ProgramID = %s", (pid,), one=True)
+        check(row["Schedule"] == "days", f"Programs.Schedule: {row}")
+        return "switched to set days, filled Mon A, Wed B, Fri A; /days refused"
+
+    def todayDays(client, state):
+        t, a, b = state["user"]["token"], state["a"], state["b"]
+        monday = today + timedelta(days=7 - today.weekday())          # next week's: no workout on it or after
+        tuesday = monday + timedelta(days=1)
+        mon = call(client, "GET", f"{R}/today?date={monday.isoformat()}", token=t)["data"]
+        check(mon["schedule"] == "days" and mon["restDay"] is False and mon["today"]["routineId"] == a
+              and mon["nextUp"]["routineId"] == a and mon["plannedDay"] == monday.isoformat(), f"Monday: {mon}")
+        tue = call(client, "GET", f"{R}/today?date={tuesday.isoformat()}", token=t)["data"]
+        check(tue["restDay"] is True and tue["today"] is None and tue["nextUp"]["routineId"] == b
+              and tue["plannedDay"] == (monday + timedelta(days=2)).isoformat(), f"Tuesday: {tue}")
+        byDate = {d["date"]: d for d in tue["week"]}
+        check(byDate[monday.isoformat()]["routine"]["routineId"] == a and byDate[tuesday.isoformat()]["routine"] is None,
+              f"the week: {tue['week']}")
+        draft = call(client, "GET", f"{R}/workouts/draft?date={tuesday.isoformat()}", token=t)["data"]
+        check(draft["routineId"] == b, f"the draft for Tuesday: {draft['routineId']}")
+        return "Monday is A's day; Tuesday a rest day with B next; the draft follows the date"
+
+    def dayGone(client, state):
+        t, a, pid = state["user"]["token"], state["a"], state["program"]
+        made = call(client, "DELETE", f"{R}/routines/{state['b']}", token=t)["data"]
+        check(made["days"] == [{"weekday": 0, "routineId": a}, {"weekday": 4, "routineId": a}], f"days: {made['days']}")
+        row = sql("SELECT RoutineID FROM ProgramDays WHERE ProgramID = %s AND Weekday = 2", (pid,), one=True)
+        check(row is not None and row["RoutineID"] is None, f"Wednesday's row: {row}")
+        return "B deleted: Wednesday's row kept with its routine NULL, a rest day"
+
     def stranger(client, state):
         t = state["other"]["token"]
         check(call(client, "GET", f"{R}/workouts", token=t)["data"] == [], "a stranger sees workouts")
@@ -292,11 +364,14 @@ def steps():
     return [("timezone", timezone), ("seed", seed), ("signup", signup), ("tokens", tokens),
             ("catalog", catalogStep), ("program", program), ("today", todayStep), ("log", logStep),
             ("crown", crown), ("list", listStep), ("edit", edit), ("records", recordsStep), ("accept", accept),
-            ("delete", delete), ("hidden", hidden), ("own", own), ("stranger", stranger), ("signout", signout)]
+            ("delete", delete), ("hidden", hidden), ("own", own), ("ramp", ramp), ("rampStep", rampStep),
+            ("setDays", setDays), ("todayDays", todayDays), ("dayGone", dayGone), ("stranger", stranger),
+            ("signout", signout)]
 
 
 STEP_NAMES = ["timezone", "seed", "signup", "tokens", "catalog", "program", "today", "log", "crown", "list", "edit",
-              "records", "accept", "delete", "hidden", "own", "stranger", "signout"]
+              "records", "accept", "delete", "hidden", "own", "ramp", "rampStep", "setDays", "todayDays", "dayGone",
+              "stranger", "signout"]
 
 
 def runSteps(client, out=print):

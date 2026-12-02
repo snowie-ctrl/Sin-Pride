@@ -14,9 +14,10 @@ Rectangle {
 
     color: Preferences.backgroundPrimary
 
-    // Every target the server's full replace takes (server/prideChecks.py itemTargets).
+    // Every target the server's full replace takes (server/prideChecks.py itemTargets), the ramp included (routine
+    // planning spec §1): a plain item sends ramp null.
     readonly property var targetFields: ["sets", "repsMin", "repsMax", "targetWeight", "targetUnit", "targetSeconds",
-                                         "targetDistance", "distanceUnit", "restSeconds", "note"]
+                                         "targetDistance", "distanceUnit", "restSeconds", "note", "ramp"]
 
     readonly property bool hasRoutine: Programs.currentRoutineId > 0
     readonly property var routine: Programs.currentRoutine
@@ -356,6 +357,54 @@ Rectangle {
                                 property string sent: ""
                                 // "+ Add a note" was clicked; a saved note shows its field anyway.
                                 property bool noteOpen: false
+
+                                // Set by set (routine planning spec §1): starts as the item is saved; the toggle
+                                // assigns it and saves at once. Cards are rebuilt with each new program, so the
+                                // assignment never outlives the answer it asked for.
+                                property bool rampMode: Units.hasRamp(row.modelData)
+                                // The set line a ramp's missing weight is pointed out at (-1: none), with its words.
+                                property int lineProblemSet: -1
+                                property string lineProblem: ""
+                                // The lines a ramp shows: the saved ramp, or (turning it on) the row copied into
+                                // every set.
+                                readonly property var rampRows: Units.hasRamp(row.modelData)
+                                    ? row.modelData.ramp
+                                    : Array.from({ length: Math.max(1, row.modelData.sets || 1) },
+                                                 () => ({ repsMin: row.modelData.repsMin, repsMax: row.modelData.repsMax,
+                                                          targetWeight: row.modelData.targetWeight }))
+
+                                // The ramp as the lines show it now, fitted to the Sets field: more sets copy the last
+                                // line, fewer drop the last ones.
+                                function rampFromLines(count) {
+                                    const lines = []
+                                    for (let i = 0; i < rampRepeater.count; ++i) {
+                                        const line = rampRepeater.itemAt(i)
+                                        lines.push({ repsMin: Forms.parseNumber(line.minText),
+                                                     repsMax: Forms.parseNumber(line.maxText),
+                                                     targetWeight: row.optional(line.weightText, Forms.parseNumber) })
+                                    }
+                                    if (lines.length === 0)
+                                        return []
+                                    const n = Number.isInteger(count) && count > 0 ? count : lines.length
+                                    while (lines.length < n)
+                                        lines.push(Object.assign({}, lines[lines.length - 1]))
+                                    return lines.slice(0, n)
+                                }
+
+                                // The toggle: turning Set by set on copies the row into every set (rampRows does
+                                // that); turning it off keeps the top set's values for every set.
+                                function setRampMode(on) {
+                                    if (on === row.rampMode)
+                                        return
+                                    if (!on) {
+                                        const top = row.rampFromLines(rampRepeater.count).pop()
+                                        repsMinField.text = row.number(top.repsMin)
+                                        repsMaxField.text = row.number(top.repsMax)
+                                        weightField.text = row.number(top.targetWeight)
+                                    }
+                                    row.rampMode = on
+                                    row.commit()
+                                }
                                 readonly property bool hasNote: noteOpen || (modelData.note || "").length > 0
                                 readonly property bool dragging: root.dragFrom === row.index
                                 // While another card is dragged, the cards it passes make room for it.
@@ -367,6 +416,19 @@ Rectangle {
                                     if (root.dragTarget <= row.index && row.index < root.dragFrom)
                                         return root.dragStep
                                     return 0
+                                }
+
+                                // Two ramps are the same when every set has the same reps and weight (a ramp read through
+                                // QML may come back with its keys in another order, so it is not compared as text).
+                                function sameRamp(a, b) {
+                                    const x = a || [], y = b || []
+                                    if (x.length !== y.length)
+                                        return false
+                                    for (let i = 0; i < x.length; ++i)
+                                        for (const k of ["repsMin", "repsMax", "targetWeight"])
+                                            if (x[i][k] !== y[i][k])
+                                                return false
+                                    return true
                                 }
 
                                 function number(value) { return value === null || value === undefined ? "" : Units.number(value) }
@@ -382,8 +444,14 @@ Rectangle {
                                                       targetWeight: null, targetUnit: null, targetSeconds: null,
                                                       targetDistance: null, distanceUnit: null,
                                                       restSeconds: row.optional(restField.text, Units.parseDuration),
-                                                      note: noteField.text.length > 0 ? noteField.text : null }
-                                    if (row.hasReps) {
+                                                      note: noteField.text.length > 0 ? noteField.text : null,
+                                                      ramp: null }
+                                    if (row.hasReps && row.rampMode) {
+                                        targets.ramp = row.rampFromLines(targets.sets)
+                                        if (Number.isInteger(targets.sets) && targets.sets > 0)
+                                            targets.sets = targets.ramp.length
+                                        targets.targetUnit = targets.ramp.some(s => s.targetWeight !== null) ? row.weightUnit : null
+                                    } else if (row.hasReps) {
                                         targets.repsMin = Forms.parseNumber(repsMinField.text)
                                         targets.repsMax = Forms.parseNumber(repsMaxField.text)
                                         targets.targetWeight = row.optional(weightField.text, Forms.parseNumber)
@@ -396,12 +464,24 @@ Rectangle {
                                         targets.targetSeconds = row.optional(distanceSecondsField.text, Units.parseDuration)
                                     }
                                     const bad = Forms.itemProblem(row.measure, targets)
+                                    row.lineProblemSet = -1
+                                    row.lineProblem = ""
                                     if (bad.field.length > 0) {
-                                        row.error = bad.words
+                                        // A set with no weight is pointed out at its own line, not under the card.
+                                        if (bad.words === Words.rampNeedsWeight) {
+                                            row.lineProblemSet = bad.set
+                                            row.lineProblem = bad.words
+                                            row.error = ""
+                                        } else {
+                                            row.error = bad.words
+                                        }
                                         return
                                     }
                                     row.error = ""
-                                    const changed = root.targetFields.some(k => targets[k] !== (row.modelData[k] === undefined ? null : row.modelData[k]))
+                                    const saved = k => row.modelData[k] === undefined ? null : row.modelData[k]
+                                    const changed = root.targetFields.some(k => k === "ramp"
+                                        ? !row.sameRamp(targets.ramp, saved("ramp"))
+                                        : targets[k] !== saved(k))
                                     const json = JSON.stringify(targets)
                                     if (!changed || json === row.sent)
                                         return
@@ -575,7 +655,7 @@ Rectangle {
                                             }
                                         }
                                         Labeled {
-                                            visible: row.hasReps
+                                            visible: row.hasReps && !row.rampMode
                                             label: Words.repsLabel
                                             Row {
                                                 spacing: Math.round(6 * Preferences.sizeScale)
@@ -601,7 +681,7 @@ Rectangle {
                                             }
                                         }
                                         Labeled {
-                                            visible: row.hasReps
+                                            visible: row.hasReps && !row.rampMode
                                             label: Words.weightLabel
                                             Row {
                                                 spacing: Math.round(6 * Preferences.sizeScale)
@@ -684,6 +764,111 @@ Rectangle {
                                                 objectName: "itemRest"
                                                 text: row.seconds(row.modelData.restSeconds)
                                                 onEditingFinished: row.commit()
+                                            }
+                                        }
+                                    }
+
+                                    // Same every set | Set by set (routine planning spec §1), for weight × reps and
+                                    // reps exercises only.
+                                    Segmented {
+                                        visible: row.known && row.hasReps
+                                        prefix: "itemRampMode"
+                                        options: [{ value: "same", label: Words.sameEverySet },
+                                                  { value: "ramp", label: Words.setBySet }]
+                                        current: row.rampMode ? "ramp" : "same"
+                                        onPicked: value => row.setRampMode(value === "ramp")
+                                    }
+
+                                    // One compact line per set: "Set 2   8 – 10  ×  155 lb". The unit is the item's;
+                                    // a click on any line's unit switches the whole ramp.
+                                    Column {
+                                        visible: row.known && row.hasReps && row.rampMode
+                                        width: parent.width
+                                        spacing: Math.round(6 * Preferences.sizeScale)
+                                        Repeater {
+                                            id: rampRepeater
+                                            model: row.rampMode ? row.rampRows : []
+                                            Column {
+                                                id: line
+                                                required property var modelData
+                                                required property int index
+                                                property alias minText: rMin.text
+                                                property alias maxText: rMax.text
+                                                property alias weightText: rWeight.text
+                                                objectName: "rampLine"
+                                                spacing: Math.round(2 * Preferences.sizeScale)
+                                                Row {
+                                                    spacing: Math.round(6 * Preferences.sizeScale)
+                                                    Text {
+                                                        objectName: "rampSetLabel"
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: Math.round(52 * Preferences.sizeScale)
+                                                        text: Words.setNumber(line.index + 1)
+                                                        color: Preferences.textMuted
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sLabel
+                                                    }
+                                                    Box {
+                                                        id: rMin
+                                                        objectName: "rampRepsMin"
+                                                        text: row.number(line.modelData.repsMin)
+                                                        onEditingFinished: row.commit()
+                                                    }
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: "–"
+                                                        color: Preferences.textMuted
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sBody
+                                                    }
+                                                    Box {
+                                                        id: rMax
+                                                        objectName: "rampRepsMax"
+                                                        text: row.number(line.modelData.repsMax)
+                                                        onEditingFinished: row.commit()
+                                                    }
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: "×"
+                                                        color: Preferences.textMuted
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sBody
+                                                    }
+                                                    Box {
+                                                        id: rWeight
+                                                        objectName: "rampWeight"
+                                                        text: row.number(line.modelData.targetWeight)
+                                                        onEditingFinished: row.commit()
+                                                    }
+                                                    Text {
+                                                        objectName: "rampUnit"
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: Words.unitLabel(row.weightUnit)
+                                                        color: rampUnitMouse.containsMouse ? Preferences.textPrimary : Preferences.accentColor
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sLabel
+                                                        font.underline: rampUnitMouse.containsMouse
+                                                        Accessible.role: Accessible.Button
+                                                        Accessible.name: Words.unitLabel(row.weightUnit)
+                                                        MouseArea {
+                                                            id: rampUnitMouse
+                                                            anchors.fill: parent
+                                                            anchors.margins: -Math.round(6 * Preferences.sizeScale)
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                row.weightUnit = row.weightUnit === "kg" ? "lb" : "kg"
+                                                                row.commit()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Problem {
+                                                    objectName: "rampLineError"
+                                                    visible: row.lineProblemSet === line.index
+                                                    text: row.lineProblem
+                                                    font.pixelSize: Preferences.sLabel
+                                                }
                                             }
                                         }
                                     }

@@ -28,6 +28,8 @@
 #   grab.ps1 -Out intro.png -Intro                             (the intro's welcome)
 #   grab.ps1 -Out settings.png -Seed -Page settings-page        (Settings)
 #   grab.ps1 -Out today-wide.png -Seed -Page today-page -Size 2560x1440   (the size step's wide layout)
+#   grab.ps1 -Out today-days.png -Seed -Plan days -Today 2026-11-17 -Page today-page    (set days: a routine's day)
+#   grab.ps1 -Out today-rest.png -Seed -Plan days -Today 2026-11-18 -Page today-page    (set days: a rest day)
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Page = 'catalog-page',
@@ -50,6 +52,8 @@ param(
     [switch]$Seed,
     [switch]$Intro,
     [switch]$Offline,
+    [string]$Plan = '',
+    [string]$Today = '',
     [string]$Exe = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -86,6 +90,10 @@ $env:STUB_PICTURES_FAIL = if ($PicturesFail) { '1' } else { '' }
 $env:STUB_SLOW          = if ($Slow) { "$Slow" } else { '' }
 $env:STUB_SEED          = if ($Seed) { '1' } else { '' }
 $env:STUB_INTRO         = if ($Intro) { '1' } else { '' }
+# Routine planning: -Plan days seeds the set-days program (with -Seed), and -Today is both the stub's and the app's own
+# today, so a rest day or a routine's day can be shown whatever the date.
+$env:STUB_PLAN          = $Plan
+$env:STUB_TODAY         = $Today
 # Always set, so a STUB_SNAPSHOT left in the caller's shell never changes what a grab serves.
 $env:STUB_SNAPSHOT      = if ($Fixture) { Join-Path $here 'fixture' } else { '' }
 
@@ -107,6 +115,7 @@ try {
     # The basic render loop runs QML animations off the clock, so grabs are repeatable.
     $env:QSG_RENDER_LOOP    = 'basic'
     $env:PRIDE_GRAB_SIZE    = $Size
+    $env:PRIDE_TODAY        = $Today
 
     if ($Offline) {
         # A first run signs in and keeps the catalog (and the pictures it shows), then the stub stops, so the grab is

@@ -74,6 +74,73 @@ def test_aMissedDayIsNeverShownAsPlanned():
     assert [d["done"] for d in days[:3]] == [False, False, False]
 
 
+# ---- Set days (routine planning spec §2): Upper on Mon and Thu, Lower on Tue and Fri ----
+
+UPPER, LOWER = 50, 51
+UL = {0: UPPER, 1: LOWER, 3: UPPER, 4: LOWER}
+THU, FRI = (SUN + timedelta(days=n) for n in (4, 5))
+
+
+@pytest.mark.parametrize("today,logged,want", [
+    (MON, False, (MON, UPPER)),           # a routine's day: today's own
+    (TUE, False, (TUE, LOWER)),           # the calendar decides: Monday's Upper does not carry over
+    (MON, True, (TUE, LOWER)),            # already logged today: the next assigned day
+    (WED, False, (THU, UPPER)),           # a rest day: the next assigned day
+    (FRI, True, (MON + timedelta(days=7), UPPER)),   # wraps into next week
+    (SAT, False, (MON + timedelta(days=7), UPPER)),
+])
+def test_scheduledNextUp(today, logged, want):
+    assert rules.scheduledNextUp(today, UL, logged) == want
+
+
+def test_nothingAssignedHasNothingNext():
+    assert rules.scheduledNextUp(MON, {}, False) == (None, None)
+
+
+@pytest.mark.parametrize("today,logged,want", [
+    (WED, False, True), (WED, True, False),   # training anyway on a rest day: not a rest day any more
+    (MON, False, False), (SAT, False, True),
+])
+def test_restDay(today, logged, want):
+    assert rules.restDay(today, UL, logged) is want
+    assert rules.restDay(today, {}, False) is True
+
+
+@pytest.mark.parametrize("day,want", [(MON, LOWER), (TUE, UPPER), (WED, UPPER), (FRI, UPPER), (SAT, UPPER)])
+def test_nextScheduledAfter(day, want):
+    assert rules.nextScheduledAfter(day, UL) == want
+    assert rules.nextScheduledAfter(day, {}) is None
+
+
+def test_trainingEarlyChangesNothingLater():
+    # Thursday's Upper logged on Wednesday: Thursday is still Upper.
+    assert rules.scheduledNextUp(THU, UL, False) == (THU, UPPER)
+
+
+@pytest.mark.parametrize("weekdays,routines,stored,want", [
+    ([0, 1, 3, 4], [50, 51], {0: None, 1: None, 3: None, 4: None}, UL),     # filled in rotation order
+    ([0, 2, 4], [50, 51, 52], {0: None, 2: None, 4: None}, {0: 50, 2: 51, 4: 52}),
+    ([], [50, 51], {}, {}),                                                  # no planned days: every day rests
+    ([0, 1], [], {0: None, 1: None}, {}),                                    # no routines: nothing to place
+    ([0, 1, 3], [50, 51], {0: 51, 1: None, 3: 50}, {0: 51, 3: 50}),          # stored ones come back as they were
+    ([0, 1], [50, 51], {0: 99, 1: None}, {0: 50, 1: 51}),                    # only a gone routine stored: fill anew
+])
+def test_seedAssignments(weekdays, routines, stored, want):
+    assert rules.seedAssignments(weekdays, routines, stored) == want
+
+
+def test_aSetDaysWeekNamesEachDaysRoutine():
+    days = rules.week(WED, "mon", set(UL), {MON}, UL)
+    assert [d["routineId"] for d in days] == [UPPER, LOWER, None, UPPER, LOWER, None, None]
+    # Planned only today and later on an assigned day; a past assigned day with no workout carries only its routine.
+    assert [d["planned"] for d in days] == [False, False, False, True, True, False, False]
+    assert days[1]["done"] is False and days[1]["planned"] is False and days[1]["routineId"] == LOWER
+
+
+def test_aRotationWeekHasNoRoutineKey():
+    assert all("routineId" not in d for d in rules.week(WED, "mon", {0, 2, 4}, set()))
+
+
 # ---- Records, crowns, series, last time (spec §5; plan decisions 10-13) ----
 
 D1, D2, D3, D4 = (date(2026, 11, d) for d in (2, 5, 9, 12))
@@ -240,6 +307,23 @@ def item(measure="weight_reps", region="upper", sets=3, low=8, high=12, weight=1
             "targetWeight": weight, "targetUnit": unit if weight is not None else None, "targetSeconds": seconds}
 
 
+def ramped(*sets, measure="weight_reps", region="upper", unit="lb"):
+    """A ramp item: sets are (repsMin, repsMax, weight) triples."""
+    ramp = [{"repsMin": lo, "repsMax": hi, "targetWeight": w} for lo, hi, w in sets]
+    weighed = ramp[0]["targetWeight"] is not None
+    return {"id": 500, "measure": measure, "region": region, "sets": len(ramp), "repsMin": None, "repsMax": None,
+            "targetWeight": None, "targetUnit": unit if weighed else None, "targetSeconds": None, "ramp": ramp}
+
+
+BENCH = ramped((10, 12, 135), (8, 10, 155), (6, 8, 175))
+
+
+def logged(*pairs, unit="lb", warmFirst=None):
+    """One workout's sets as (weight, reps); warmFirst puts a warm-up set before them."""
+    sets = [row(1, D1, 0, weight=warmFirst, reps=10, warmup=True)] if warmFirst else []
+    return sets + [row(1, D1, n, weight=w, reps=r, unit=unit) for n, (w, r) in enumerate(pairs, start=1)]
+
+
 @pytest.mark.parametrize("value,unit,want", [
     (140, "lb", 140), (137.5, "lb", 140), (137.4, "lb", 135), (62.5, "kg", 62.5), (63.7, "kg", 62.5),
     (63.8, "kg", 65),
@@ -334,7 +418,7 @@ def test_aQualifyingWorkoutMakesAStepUp():
     withdraw, create = rules.suggestionFor(item(), session(1, D1, SHORT) + session(2, D2, TOP), LB, [])
     assert withdraw == []
     assert create == {"kind": "increase", "basedOn": 2, "weight": 140.0, "unit": "lb", "repsMin": None,
-                      "repsMax": None, "seconds": None}
+                      "repsMax": None, "seconds": None, "shift": None, "repsShift": None}
 
 
 def test_theSameOpenStepUpIsKept():
@@ -411,6 +495,74 @@ def test_aStepUpReplacesAnOpenStall():
     withdraw, create = rules.suggestionFor(item(), flat(4) + session(5, date(2026, 10, 5), TOP), LB,
                                            [made("stall", 4, id=9)])
     assert withdraw == [9] and create["kind"] == "increase"
+
+
+# ---- Ramps (routine planning spec §1) ----
+
+def test_setTargetsOfAPlainItemRepeatsItsTargets():
+    assert rules.setTargets(item(sets=2)) == [{"repsMin": 8, "repsMax": 12, "weight": 135.0}] * 2
+
+
+def test_setTargetsOfARampAreItsSets():
+    assert rules.setTargets(BENCH) == [{"repsMin": 10, "repsMax": 12, "weight": 135},
+                                       {"repsMin": 8, "repsMax": 10, "weight": 155},
+                                       {"repsMin": 6, "repsMax": 8, "weight": 175}]
+
+
+@pytest.mark.parametrize("name,it,sets,profile,want", [
+    ("every set at its top: the whole ramp shifts", BENCH, logged((135, 12), (155, 10), (175, 8)), LB,
+     {"shift": 5.0, "unit": "lb"}),
+    ("heavier than planned still counts", BENCH, logged((140, 12), (155, 10), (180, 8)), LB,
+     {"shift": 5.0, "unit": "lb"}),
+    ("one set short of its own top", BENCH, logged((135, 12), (155, 9), (175, 8)), LB, None),
+    ("one set under its own weight", BENCH, logged((135, 12), (150, 10), (175, 8)), LB, None),
+    ("set n is the n-th working set: a warm-up before is not set 1", BENCH,
+     logged((135, 12), (155, 10), (175, 8), warmFirst=95), LB, {"shift": 5.0, "unit": "lb"}),
+    ("an extra working set is ignored", BENCH, logged((135, 12), (155, 10), (175, 8), (95, 3)), LB,
+     {"shift": 5.0, "unit": "lb"}),
+    ("fewer working sets than the ramp", BENCH, logged((135, 12), (155, 10)), LB, None),
+    ("lower uses the lower step", ramped((10, 12, 185), (8, 10, 205), region="lower"),
+     logged((185, 12), (205, 10)), LB, {"shift": 10.0, "unit": "lb"}),
+    ("kg ramp, kg increment", ramped((10, 12, 60), (8, 10, 70), unit="kg"),
+     logged((60, 12), (70, 10), unit="kg"), KG, {"shift": 2.5, "unit": "kg"}),
+    ("lb ramp, kg increment: 2.5 kg is 5.5 lb, rounded to 5", BENCH, logged((135, 12), (155, 10), (175, 8)), KG,
+     {"shift": 5.0, "unit": "lb"}),
+    ("kg ramp, lb increment: 5 lb is 2.27 kg, rounded to 2.5", ramped((10, 12, 60), unit="kg"),
+     logged((60, 12), unit="kg"), LB, {"shift": 2.5, "unit": "kg"}),
+    ("a tiny increment is still one step", BENCH, logged((135, 12), (155, 10), (175, 8)),
+     {**LB, "upperIncrement": 0.5}, {"shift": 5.0, "unit": "lb"}),
+    ("no set goes past 2,000", ramped((1, 5, 1990), (1, 5, 1998)), logged((1990, 5), (1998, 5)), LB, None),
+    ("a bodyweight ramp raises every range by 2", ramped((10, 12, None), (6, 8, None), measure="reps"),
+     [row(1, D1, 1, reps=12), row(1, D1, 2, reps=8)], LB, {"repsShift": 2}),
+    ("a bodyweight ramp never passes 100 reps", ramped((90, 99, None), (6, 8, None), measure="reps"),
+     [row(1, D1, 1, reps=99), row(1, D1, 2, reps=8)], LB, None),
+    ("a weighted reps ramp shifts its weights", ramped((8, 10, 20), (6, 8, 30), measure="reps"),
+     [row(1, D1, 1, weight=20, reps=10), row(1, D1, 2, weight=30, reps=8)], LB, {"shift": 5.0, "unit": "lb"}),
+])
+def test_aRampsStepUp(name, it, sets, profile, want):
+    assert rules.increase(it, sets, profile) == want, name
+
+
+def test_aRampsStepUpIsMadeKeptAndReplacedLikeAnyOther():
+    first = logged((135, 12), (155, 10), (175, 8))
+    withdraw, create = rules.suggestionFor(BENCH, first, LB, [])
+    assert withdraw == [] and create == {"kind": "increase", "basedOn": 1, "weight": None, "unit": "lb",
+                                         "repsMin": None, "repsMax": None, "seconds": None, "shift": 5.0,
+                                         "repsShift": None}
+    kept = [{**create, "id": 4, "state": "open"}]
+    assert rules.suggestionFor(BENCH, first, LB, kept) == ([], None)
+
+
+def test_aStallOnARampIsJudgedByItsBestSet():
+    def session(n, day, top):
+        return [row(n, day, 1, weight=135, reps=12), row(n, day, 2, weight=155, reps=10),
+                row(n, day, 3, weight=top, reps=8)]
+    # Session 1's top set (185 × 8) is the best; the three after it never beat it. The last misses set 2's top
+    # (155 × 9), so no step-up gets in first and the stall rule is what answers.
+    workouts = session(1, D1, 185) + session(2, D2, 175) + session(3, D3, 175) + \
+        [row(4, D4, 1, weight=135, reps=12), row(4, D4, 2, weight=155, reps=9), row(4, D4, 3, weight=175, reps=8)]
+    withdraw, create = rules.suggestionFor(BENCH, workouts, LB, [])
+    assert create["kind"] == "stall"
 
 
 def history(workouts, exercises=(12, 13, 14), seed=5):

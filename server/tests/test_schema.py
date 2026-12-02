@@ -8,7 +8,8 @@ from conftest import loadModule
 SCHEMA = (pathlib.Path(__file__).resolve().parent.parent / "schema.sql").read_text(encoding="utf-8")
 TABLES = {"Users", "Devices", "Sessions", "LoginKeys", "Profiles", "UserEquipment", "Exercises", "ExerciseMuscles",
           "ExerciseEquipment", "ExerciseSteps", "ExercisePictures", "CatalogVersion", "Programs", "ProgramDays",
-          "Routines", "RoutineItems", "Workouts", "WorkoutExercises", "WorkoutSets", "Suggestions"}
+          "Routines", "RoutineItems", "RoutineItemSets", "Workouts", "WorkoutExercises", "WorkoutSets",
+          "Suggestions"}
 
 
 def block(table):
@@ -161,3 +162,34 @@ def test_suggestionsKeepTheirProposalsInRange():
 def test_aRoutineItemIsLoggedOncePerWorkout():
     # Plan decision 2. A unique key allows any number of NULLs, so free exercises are not limited by it.
     assert "UNIQUE KEY ux_workoutexercises_item (WorkoutID, ItemID)" in block("WorkoutExercises")
+
+
+def test_aRampHasOneRowASetAndGoesWithItsItem():
+    sets = block("RoutineItemSets")
+    for line in ("ItemID INT NOT NULL", "SetNo TINYINT NOT NULL", "RepsMin TINYINT NOT NULL", "RepsMax TINYINT NOT NULL",
+                 "TargetWeight DECIMAL(6,2) NULL", "PRIMARY KEY (ItemID, SetNo)",
+                 "CHECK (SetNo BETWEEN 1 AND 20)", "CHECK (RepsMin BETWEEN 1 AND 100)",
+                 "CHECK (RepsMax BETWEEN 1 AND 100)", "CHECK (RepsMin <= RepsMax)",
+                 "CHECK (TargetWeight IS NULL OR TargetWeight BETWEEN 0 AND 2000)",
+                 "REFERENCES RoutineItems (ItemID) ON DELETE CASCADE"):
+        assert line in sets, line
+
+
+def test_aProgramHasASchedule():
+    assert "Schedule VARCHAR(8) NOT NULL DEFAULT 'rotation'" in block("Programs")
+    assert checkWords("Programs", "Schedule") == ("rotation", "days")
+
+
+def test_aDayCanHoldARoutineThatOutlivesNothing():
+    days = block("ProgramDays")
+    assert "RoutineID INT NULL" in days
+    assert "REFERENCES Routines (RoutineID) ON DELETE SET NULL" in days
+    # A day's table refers to Routines, so it must come after it in the file.
+    assert SCHEMA.index("CREATE TABLE Routines") < SCHEMA.index("CREATE TABLE ProgramDays")
+
+
+def test_aStepUpCanShiftARamp():
+    text = block("Suggestions")
+    assert "ProposedShift DECIMAL(6,2) NULL" in text and "ProposedRepsShift TINYINT NULL" in text
+    assert "CHECK (ProposedShift IS NULL OR (ProposedShift > 0 AND ProposedShift <= 2000))" in text
+    assert "CHECK (ProposedRepsShift IS NULL OR ProposedRepsShift BETWEEN 1 AND 100)" in text

@@ -29,8 +29,9 @@ makes the `try:` block in `Caduceus.py` print "pride routes not loaded" and none
 
 ## The smoke test
 
-`prideSmoke.py` runs 18 steps against a real MySQL scratch database: timezone, seed, signup, tokens, catalog,
-program, today, log, crown, list, edit, records, accept, delete, hidden, own, stranger, signout.
+`prideSmoke.py` runs 23 steps against a real MySQL scratch database: timezone, seed, signup, tokens, catalog,
+program, today, log, crown, list, edit, records, accept, delete, hidden, own, ramp, rampStep, setDays, todayDays,
+dayGone, stranger, signout.
 
     cd /database/API && /database/venv/bin/python -m util.prideSmoke --database pride_smoke
 
@@ -74,7 +75,7 @@ typed by the owner on plutus.
    and `sudo mysql -e "GRANT ALL ON prideDB.* TO '<the API user>'@'<that host>'"`; the same for `pride_smoke`; then
    `sudo mysql pride_smoke < /tmp/pride-m4/schema.sql`.
 4. **Smoke test (Claude).** `cd /database/API && /database/venv/bin/python -m util.prideSmoke --database pride_smoke`,
-   every line PASS (18 steps). Then (owner) `sudo mysql -e "DROP DATABASE pride_smoke"`, pass or fail. A FAIL is
+   every line PASS (23 steps). Then (owner) `sudo mysql -e "DROP DATABASE pride_smoke"`, pass or fail. A FAIL is
    fixed on the branch, reviewed, recopied, and the scratch database made again.
 5. **Load the schema (owner).** `sudo mysql prideDB < /tmp/pride-m4/schema.sql`.
 6. **Admin config and pictures folder (owner).** Copy `prideAdminConfig.example.json` to
@@ -166,3 +167,20 @@ equipment, and accounts that have none get it once.
 2. **Restart (owner).** Restart the API the usual way (step 8).
 3. **Fill (Claude, with the owner's go-ahead).** `cd /database/API && /database/venv/bin/python -m util.prideFillEquipment`,
    once. It prints how many accounts it filled; running it again fills none.
+
+## Routine planning release
+
+Ramps (a routine item set by set) and programs on set days need three new columns, one new table, and new server
+code. The migration goes first: the server now running ignores the new columns, and the new server needs them.
+Programs' `days` changes shape with the new server, so the old app shows no planned days and refuses day changes until
+the new app is in place: do steps 2–5 in one sitting, and don't change planned days in the old app in between.
+
+1. **Migrate (Claude, with the owner's go-ahead).** Copy `pridePlanningMigration.py` the way step 2 above copies
+   files, then `cd /database/API && /database/venv/bin/python -m util.pridePlanningMigration`, once. It prints the
+   steps it ran; running it again prints "nothing to do".
+2. **Copy the files (Claude).** Copy `prideChecks.py`, `prideRules.py`, `prideHistory.py`, `prideUserRoutes.py` and
+   `prideLogRoutes.py` the way step 2 above copies files, and compile them.
+3. **Restart (owner).** Restart the API the usual way (step 8).
+4. **Check (Claude).** Run the smoke test and the live check as above; every step passes.
+5. **The app (owner).** Unzip the new `Pride-1.0-windows-x64.zip` (`app/release.ps1`) over the old one, keeping
+   `config\secrets.json`.

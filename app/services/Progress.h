@@ -46,8 +46,9 @@ signals:
     void seriesChanged();
     // what: accepted or dismissed; programId: the program whose routine took the target (0 for a dismissal).
     void decided(int suggestionId, const QString &what, int programId);
-    // what: accept, dismiss, records or series; code as refusalOf, plus "closed" for a suggestion no longer open.
-    void failed(const QString &what, const QString &code);
+    // what: accept, dismiss, records or series; code as refusalOf, plus "closed" for a suggestion no longer open;
+    // field: what an "invalid" answer names (a step-up that no longer fits names "shift"), otherwise empty.
+    void failed(const QString &what, const QString &code, const QString &field = QString());
 
 private:
     void decide(int suggestionId, const QString &verb, const QString &what);

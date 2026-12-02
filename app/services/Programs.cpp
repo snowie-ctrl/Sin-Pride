@@ -1,6 +1,7 @@
 #include "services/Programs.h"
 
 #include <QJsonArray>
+#include <QJSValue>
 #include <QUrlQuery>
 
 
@@ -205,6 +206,17 @@ void Programs::setDays(int id, const QVariantList &days)
 {
     write(QStringLiteral("days"), QStringLiteral("PUT"), QStringLiteral("/programs/%1/days").arg(id),
           {{"days", QJsonArray::fromVariantList(days)}}, Answer::Program);
+}
+
+void Programs::setSchedule(int id, const QString &schedule, const QVariant &days)
+{
+    // A JS array from QML can arrive wrapped as a QJSValue; unwrap it so toList() sees the entries.
+    const QVariant given = days.userType() == qMetaTypeId<QJSValue>() ? days.value<QJSValue>().toVariant() : days;
+    QJsonObject body{{"schedule", schedule}};
+    if (given.isValid() && !given.isNull())
+        body.insert("days", QJsonArray::fromVariantList(given.toList()));
+    write(QStringLiteral("schedule"), QStringLiteral("PUT"), QStringLiteral("/programs/%1/schedule").arg(id), body,
+          Answer::Program);
 }
 
 void Programs::addRoutine(int programId, const QString &title)

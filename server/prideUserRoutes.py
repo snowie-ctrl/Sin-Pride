@@ -256,7 +256,8 @@ def deleteOwnExercise(exerciseId):
 ITEM_COLUMNS = {"sets": "Sets", "repsMin": "RepsMin", "repsMax": "RepsMax", "targetWeight": "TargetWeight",
                 "targetUnit": "TargetUnit", "targetSeconds": "TargetSeconds", "targetDistance": "TargetDistance",
                 "distanceUnit": "DistanceUnit", "restSeconds": "RestSeconds", "note": "Note"}
-PROGRAM_ROW = "SELECT ProgramID, Title, IsActive, StarterKey, UpdatedAt FROM Programs WHERE ProgramID = %s AND UserID = %s"
+PROGRAM_ROW = ("SELECT ProgramID, Title, IsActive, StarterKey, Schedule, UpdatedAt FROM Programs "
+               "WHERE ProgramID = %s AND UserID = %s")
 ITEMS_OF_PROGRAM = ("SELECT i.ItemID, i.RoutineID, i.ExerciseID, i.Sets, i.RepsMin, i.RepsMax, i.TargetWeight, "
                     "i.TargetUnit, i.TargetSeconds, i.TargetDistance, i.DistanceUnit, i.RestSeconds, i.Note "
                     "FROM RoutineItems i JOIN Routines r ON r.RoutineID = i.RoutineID WHERE r.ProgramID = %s "
@@ -280,20 +281,27 @@ def ownedProgram(cur, uid, programId, lock=False):
     return cur.fetchone()
 
 
+def daysJson(rows, schedule):
+    """A program's days (routine planning spec §2): every planned weekday in rotation, with any routine stored for
+    switching back; on set days only the weekdays that hold a routine, the rest being rest days."""
+    days = [{"weekday": r["Weekday"], "routineId": r["RoutineID"]} for r in rows]
+    return [d for d in days if d["routineId"] is not None] if schedule == "days" else days
+
+
 def programJson(cur, row):
     programId = row["ProgramID"]
-    cur.execute("SELECT Weekday FROM ProgramDays WHERE ProgramID = %s ORDER BY Weekday", (programId,))
-    days = [r["Weekday"] for r in cur.fetchall()]
+    cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s ORDER BY Weekday", (programId,))
+    days = daysJson(cur.fetchall(), row["Schedule"])
     cur.execute("SELECT RoutineID, Title FROM Routines WHERE ProgramID = %s ORDER BY OrderIndex, RoutineID",
                 (programId,))
     routines = [{"id": r["RoutineID"], "title": r["Title"], "items": []} for r in cur.fetchall()]
     cur.execute(ITEMS_OF_PROGRAM, (programId,))
     byRoutine = {r["id"]: r for r in routines}
-    for item in cur.fetchall():
+    for item in history.attachRamps(cur, cur.fetchall()):
         if item["RoutineID"] in byRoutine:
             byRoutine[item["RoutineID"]]["items"].append(itemJson(item))
     return {"id": programId, "title": row["Title"], "active": bool(row["IsActive"]), "starterKey": row["StarterKey"],
-            "days": days, "updatedAt": isoUtc(row["UpdatedAt"]), "routines": routines}
+            "schedule": row["Schedule"], "days": days, "updatedAt": isoUtc(row["UpdatedAt"]), "routines": routines}
 
 
 def answerProgram(conn, cur, uid, programId):
@@ -311,17 +319,18 @@ def touch(cur, programId):
 
 
 def programRows(cur, uid):
-    cur.execute("SELECT p.ProgramID, p.Title, p.IsActive, p.StarterKey, p.UpdatedAt, "
+    cur.execute("SELECT p.ProgramID, p.Title, p.IsActive, p.StarterKey, p.Schedule, p.UpdatedAt, "
                 "(SELECT COUNT(*) FROM Routines r WHERE r.ProgramID = p.ProgramID) AS RoutineCount "
                 "FROM Programs p WHERE p.UserID = %s ORDER BY p.CreatedAt, p.ProgramID", (uid,))
     rows = cur.fetchall()
-    cur.execute("SELECT d.ProgramID, d.Weekday FROM ProgramDays d JOIN Programs p ON p.ProgramID = d.ProgramID "
+    cur.execute("SELECT d.ProgramID, d.Weekday, d.RoutineID FROM ProgramDays d JOIN Programs p ON p.ProgramID = d.ProgramID "
                 "WHERE p.UserID = %s ORDER BY d.ProgramID, d.Weekday", (uid,))
     days = {}
     for d in cur.fetchall():
-        days.setdefault(d["ProgramID"], []).append(d["Weekday"])
+        days.setdefault(d["ProgramID"], []).append(d)
     return [{"id": r["ProgramID"], "title": r["Title"], "active": bool(r["IsActive"]), "starterKey": r["StarterKey"],
-             "days": days.get(r["ProgramID"], []), "routineCount": r["RoutineCount"], "updatedAt": isoUtc(r["UpdatedAt"])}
+             "schedule": r["Schedule"], "days": daysJson(days.get(r["ProgramID"], []), r["Schedule"]),
+             "routineCount": r["RoutineCount"], "updatedAt": isoUtc(r["UpdatedAt"])}
             for r in rows]
 
 
@@ -396,21 +405,31 @@ def duplicateProgram(programId):
             return notFound()
         # Plan decision 14: "<title> copy", cut so the whole stays within the title's 60 characters; not active.
         name = source["Title"][:checks.LIMITS["title"] - len(" copy")] + " copy"
-        cur.execute("INSERT INTO Programs (UserID, Title, IsActive, StarterKey) VALUES (%s, %s, %s, %s)",
-                    (uid, name, 0, source["StarterKey"]))
+        cur.execute("INSERT INTO Programs (UserID, Title, IsActive, StarterKey, Schedule) VALUES (%s, %s, %s, %s, %s)",
+                    (uid, name, 0, source["StarterKey"], source["Schedule"]))
         copyId = cur.lastrowid
-        cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday) SELECT %s, Weekday FROM ProgramDays "
-                    "WHERE ProgramID = %s", (copyId, programId))
+        cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday, RoutineID) SELECT %s, Weekday, RoutineID "
+                    "FROM ProgramDays WHERE ProgramID = %s", (copyId, programId))
         cur.execute("SELECT RoutineID, Title FROM Routines WHERE ProgramID = %s ORDER BY OrderIndex, RoutineID",
                     (programId,))
         for index, routine in enumerate(cur.fetchall()):
             cur.execute("INSERT INTO Routines (ProgramID, Title, OrderIndex) VALUES (%s, %s, %s)",
                         (copyId, routine["Title"], index))
+            newRoutineId = cur.lastrowid
+            cur.execute("UPDATE ProgramDays SET RoutineID = %s WHERE ProgramID = %s AND RoutineID = %s",
+                        (newRoutineId, copyId, routine["RoutineID"]))
             cur.execute("INSERT INTO RoutineItems (RoutineID, ExerciseID, OrderIndex, Sets, RepsMin, RepsMax, "
                         "TargetWeight, TargetUnit, TargetSeconds, TargetDistance, DistanceUnit, RestSeconds, Note) "
                         "SELECT %s, ExerciseID, OrderIndex, Sets, RepsMin, RepsMax, TargetWeight, TargetUnit, "
                         "TargetSeconds, TargetDistance, DistanceUnit, RestSeconds, Note FROM RoutineItems "
-                        "WHERE RoutineID = %s", (cur.lastrowid, routine["RoutineID"]))
+                        "WHERE RoutineID = %s", (newRoutineId, routine["RoutineID"]))
+            # Each copied item finds its original by place and exercise: a routine's items never share an OrderIndex
+            # (an add takes the next one, a reorder writes 0…n-1), so the ramps go across one to one.
+            cur.execute("INSERT INTO RoutineItemSets (ItemID, SetNo, RepsMin, RepsMax, TargetWeight) "
+                        "SELECT n.ItemID, s.SetNo, s.RepsMin, s.RepsMax, s.TargetWeight FROM RoutineItemSets s "
+                        "JOIN RoutineItems o ON o.ItemID = s.ItemID JOIN RoutineItems n ON n.RoutineID = %s "
+                        "AND n.OrderIndex = o.OrderIndex AND n.ExerciseID = o.ExerciseID WHERE o.RoutineID = %s",
+                        (newRoutineId, routine["RoutineID"]))
         return answerProgram(conn, cur, uid, copyId)
 
 
@@ -440,17 +459,62 @@ def activateProgram(programId):
 
 @prideUserBP.route("/programs/<int:programId>/days", methods=["PUT"])
 def setProgramDays(programId):
+    """A rotation program's planned days. A weekday that stays keeps any routine stored on it for switching to set
+    days; a set-days program's days go through /schedule (routine planning spec §3)."""
     uid = session.requestUID()
     with database() as (conn, cur):
-        if ownedProgram(cur, uid, programId, lock=True) is None:
+        row = ownedProgram(cur, uid, programId, lock=True)
+        if row is None:
             return notFound()
+        if row["Schedule"] == "days":
+            return refuse(checks.Refusal("schedule", "this program is on set days; send its days to /schedule"))
         try:
             days = checks.weekdays(body().get("days"))
         except checks.Refusal as refusal:
             return refuse(refusal)
-        cur.execute("DELETE FROM ProgramDays WHERE ProgramID = %s", (programId,))
-        for day in days:
-            cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday) VALUES (%s, %s)", (programId, day))
+        cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s", (programId,))
+        stored = {r["Weekday"]: r["RoutineID"] for r in cur.fetchall()}
+        writeDays(cur, programId, [(day, stored.get(day)) for day in days])
+        touch(cur, programId)
+        return answerProgram(conn, cur, uid, programId)
+
+
+def writeDays(cur, programId, pairs):
+    cur.execute("DELETE FROM ProgramDays WHERE ProgramID = %s", (programId,))
+    for weekday, routineId in pairs:
+        cur.execute("INSERT INTO ProgramDays (ProgramID, Weekday, RoutineID) VALUES (%s, %s, %s)",
+                    (programId, weekday, routineId))
+
+
+@prideUserBP.route("/programs/<int:programId>/schedule", methods=["PUT"])
+def setSchedule(programId):
+    """In rotation or on set days (routine planning spec §2, §3). With days, they replace the program's; without,
+    a switch to set days fills them (rules.seedAssignments) and a switch to rotation keeps them as they are."""
+    uid = session.requestUID()
+    data = body()
+    with database() as (conn, cur):
+        if ownedProgram(cur, uid, programId, lock=True) is None:
+            return notFound()
+        cur.execute("SELECT RoutineID FROM Routines WHERE ProgramID = %s ORDER BY OrderIndex, RoutineID", (programId,))
+        routineIds = [r["RoutineID"] for r in cur.fetchall()]
+        cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s ORDER BY Weekday", (programId,))
+        stored = {r["Weekday"]: r["RoutineID"] for r in cur.fetchall()}
+        try:
+            wanted = checks.schedule(data.get("schedule"))
+            given = data.get("days")
+            if given is not None:
+                pairs = (checks.dayAssignments(given, routineIds) if wanted == "days"
+                         else [(day, None) for day in checks.weekdays(given)])
+            elif wanted == "days":
+                seeded = rules.seedAssignments(stored, routineIds, stored)
+                pairs = sorted({**dict.fromkeys(stored), **seeded}.items())
+            else:
+                pairs = None
+        except checks.Refusal as refusal:
+            return refuse(refusal)
+        if pairs is not None:
+            writeDays(cur, programId, pairs)
+        cur.execute("UPDATE Programs SET Schedule = %s WHERE ProgramID = %s", (wanted, programId))
         touch(cur, programId)
         return answerProgram(conn, cur, uid, programId)
 
@@ -464,7 +528,10 @@ def ownedRoutine(cur, uid, routineId):
 
 
 def ownedItem(cur, uid, itemId):
-    cur.execute("SELECT i.ItemID, i.RoutineID, r.ProgramID, e.Measure FROM RoutineItems i "
+    """The item when it is the person's, with its measure, its unit and how many ramp sets it has (RampSets, 0 for a
+    plain item), so an edit can tell whether it changes what an open step-up was worked out for."""
+    cur.execute("SELECT i.ItemID, i.RoutineID, i.TargetUnit, r.ProgramID, e.Measure, "
+                "(SELECT COUNT(*) FROM RoutineItemSets s WHERE s.ItemID = i.ItemID) AS RampSets FROM RoutineItems i "
                 "JOIN Routines r ON r.RoutineID = i.RoutineID JOIN Programs p ON p.ProgramID = r.ProgramID "
                 "JOIN Exercises e ON e.ExerciseID = i.ExerciseID WHERE i.ItemID = %s AND p.UserID = %s FOR UPDATE",
                 (itemId, uid))
@@ -558,6 +625,14 @@ def itemValues(targets):
     return tuple(targets[k] for k in checks.TARGET_FIELDS)
 
 
+def writeRamp(cur, itemId, ramp):
+    """Replaces the item's ramp sets with `ramp` (routine planning spec §1); None leaves it a plain item with none."""
+    cur.execute("DELETE FROM RoutineItemSets WHERE ItemID = %s", (itemId,))
+    for number, s in enumerate(ramp or [], start=1):
+        cur.execute("INSERT INTO RoutineItemSets (ItemID, SetNo, RepsMin, RepsMax, TargetWeight) "
+                    "VALUES (%s, %s, %s, %s, %s)", (itemId, number, s["repsMin"], s["repsMax"], s["targetWeight"]))
+
+
 @prideUserBP.route("/routine-items", methods=["POST"])
 def addItem():
     uid = session.requestUID()
@@ -579,11 +654,12 @@ def addItem():
         if counted["n"] >= checks.LIMITS["items"]:
             return overLimit("item", f"at most {checks.LIMITS['items']} exercises in a routine")
         profile = profileRow(cur, uid)
-        given = {k: data[k] for k in checks.TARGET_FIELDS if k in data}
+        given = {k: data[k] for k in (*checks.TARGET_FIELDS, "ramp") if k in data}
+        defaults = checks.itemDefaults(exercise["Measure"], profile["Goal"], profile["Units"])
+        if given.get("ramp") is not None:
+            defaults.update(sets=None, repsMin=None, repsMax=None)    # a ramp brings its own
         try:
-            targets = checks.itemTargets(exercise["Measure"],
-                                         {**checks.itemDefaults(exercise["Measure"], profile["Goal"], profile["Units"]),
-                                          **given})
+            targets = checks.itemTargets(exercise["Measure"], {**defaults, **given})
         except checks.Refusal as refusal:
             return refuse(refusal)
         nextIndex = 0 if counted["top"] is None else counted["top"] + 1
@@ -591,6 +667,8 @@ def addItem():
                     f"{', '.join(ITEM_COLUMNS[k] for k in checks.TARGET_FIELDS)}) "
                     f"VALUES ({', '.join(['%s'] * (3 + len(checks.TARGET_FIELDS)))})",
                     (routineId, exerciseId, nextIndex, *itemValues(targets)))
+        if targets["ramp"]:
+            writeRamp(cur, cur.lastrowid, targets["ramp"])
         touch(cur, routine["ProgramID"])
         return answerProgram(conn, cur, uid, routine["ProgramID"])
 
@@ -609,6 +687,14 @@ def editItem(itemId):
             return refuse(refusal)
         cur.execute(f"UPDATE RoutineItems SET {', '.join(f'{ITEM_COLUMNS[k]} = %s' for k in checks.TARGET_FIELDS)} "
                     "WHERE ItemID = %s", (*itemValues(targets), itemId))
+        writeRamp(cur, itemId, targets["ramp"])
+        wasRamp, isRamp = bool(item.get("RampSets")), targets["ramp"] is not None
+        if wasRamp != isRamp or (isRamp and item.get("TargetUnit") != targets["targetUnit"]):
+            # An open step-up was worked out for the item as it was (routine planning spec §1): it goes, and the item
+            # is judged again as it is now.
+            cur.execute("UPDATE Suggestions SET State = 'withdrawn' WHERE ItemID = %s AND State = 'open' "
+                        "AND Kind = 'increase'", (itemId,))
+            history.recalculate(cur, uid, [itemId])
         touch(cur, item["ProgramID"])
         return answerProgram(conn, cur, uid, item["ProgramID"])
 
@@ -731,17 +817,34 @@ def today():
         crowns = rules.latestCrowns(logged, history.measuresOf(cur, [r["exerciseId"] for r in logged]), units) \
             if logged else []
         if program is None:
-            return ok({"program": None, "nextUp": None, "plannedDay": None,
-                       "week": rules.week(day, weekStart, set(), done), "crowns": crowns})
-        cur.execute("SELECT Weekday FROM ProgramDays WHERE ProgramID = %s", (program["ProgramID"],))
-        weekdays = {r["Weekday"] for r in cur.fetchall()}
+            return ok({"program": None, "schedule": None, "restDay": False, "today": None, "nextUp": None,
+                       "plannedDay": None, "crowns": crowns,
+                       "week": [{**d, "routine": None} for d in rules.week(day, weekStart, set(), done)]})
+        cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s", (program["ProgramID"],))
+        dayRows = cur.fetchall()
+        loggedToday = day in done
+        titles = {r["RoutineID"]: r["Title"] for r in routines}
+        byDays = program["Schedule"] == "days"
+        if byDays:
+            # Set days (routine planning spec §2): the calendar decides; a deleted routine's day is a rest day.
+            assignments = {r["Weekday"]: r["RoutineID"] for r in dayRows if r["RoutineID"] in titles}
+            planned, nextId = rules.scheduledNextUp(day, assignments, loggedToday)
+            week = rules.week(day, weekStart, set(assignments), done, assignments)
+        else:
+            weekdays = {r["Weekday"] for r in dayRows}
+            planned = rules.plannedDay(day, weekdays, loggedToday) if routines else None
+            week = rules.week(day, weekStart, weekdays if routines else set(), done)
+        routineOf = lambda rid: {"routineId": rid, "title": titles[rid]} if rid in titles else None  # noqa: E731
+        week = [{**{k: v for k, v in d.items() if k != "routineId"}, "routine": routineOf(d.get("routineId"))}
+                for d in week]
         nextUp = None
         if nextId is not None:
             items = history.itemsOf(cur, nextId)
             suggestions = history.openSuggestions(cur, uid, [i["ItemID"] for i in items])
-            nextUp = {"routineId": nextId, "title": next(r["Title"] for r in routines if r["RoutineID"] == nextId),
-                      "items": [history.draftItem(i, logged, suggestions) for i in items]}
-        planned = rules.plannedDay(day, weekdays, day in done) if routines else None
-    return ok({"program": {"id": program["ProgramID"], "title": program["Title"]}, "nextUp": nextUp,
-               "plannedDay": planned.isoformat() if planned else None,
-               "week": rules.week(day, weekStart, weekdays if routines else set(), done), "crowns": crowns})
+            nextUp = {**routineOf(nextId), "items": [history.draftItem(i, logged, suggestions) for i in items]}
+    return ok({"program": {"id": program["ProgramID"], "title": program["Title"]},
+               "schedule": program["Schedule"],
+               "restDay": byDays and rules.restDay(day, assignments, loggedToday),
+               "today": routineOf(assignments.get(day.weekday())) if byDays else None,
+               "nextUp": nextUp, "plannedDay": planned.isoformat() if planned else None,
+               "week": week, "crowns": crowns})

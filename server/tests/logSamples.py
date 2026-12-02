@@ -7,7 +7,7 @@ LOCK = {"UserID": 7}
 DAY = date(2026, 11, 16)
 SAVED = datetime(2026, 11, 16, 18, 0)
 PROFILE = {"Units": "lb", "UpperIncrement": Decimal("5.00"), "LowerIncrement": Decimal("10.00")}
-ACTIVE = {"ProgramID": 5, "Title": "Upper/Lower"}
+ACTIVE = {"ProgramID": 5, "Title": "Upper/Lower", "Schedule": "rotation"}
 ROUTINES = [{"RoutineID": 50, "Title": "Upper"}, {"RoutineID": 51, "Title": "Lower"}]
 ITEM = {"ItemID": 500, "RoutineID": 50, "ExerciseID": 12, "Sets": 3, "RepsMin": 8, "RepsMax": 12,
         "TargetWeight": Decimal("135.00"), "TargetUnit": "lb", "TargetSeconds": None, "TargetDistance": None,
@@ -37,6 +37,7 @@ def loggedRow(workoutId=70, setNo=1, weight=135, reps=12, day=DAY, itemId=500):
 def suggestionRow(id=9, basedOn=70, state="open", weight="140.00"):
     return {"SuggestionID": id, "ItemID": 500, "Kind": "increase", "ProposedWeight": Decimal(weight),
             "ProposedUnit": "lb", "ProposedRepsMin": None, "ProposedRepsMax": None, "ProposedSeconds": None,
+            "ProposedShift": None, "ProposedRepsShift": None,
             "BasedOnWorkoutID": basedOn, "State": state}
 
 

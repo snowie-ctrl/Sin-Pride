@@ -155,20 +155,13 @@ CREATE TABLE Programs (
   Title VARCHAR(60) NOT NULL,
   IsActive TINYINT(1) NOT NULL DEFAULT 0,
   StarterKey VARCHAR(40) NULL,
+  Schedule VARCHAR(8) NOT NULL DEFAULT 'rotation',
   CreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UpdatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (ProgramID),
   KEY ix_programs_user (UserID),
+  CONSTRAINT ck_programs_schedule CHECK (Schedule IN ('rotation', 'days')),
   CONSTRAINT fk_programs_user FOREIGN KEY (UserID) REFERENCES Users (UserID) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
--- The planned weekdays, 0 = Monday. It can be empty.
-CREATE TABLE ProgramDays (
-  ProgramID INT NOT NULL,
-  Weekday TINYINT NOT NULL,
-  PRIMARY KEY (ProgramID, Weekday),
-  CONSTRAINT ck_programdays_weekday CHECK (Weekday BETWEEN 0 AND 6),
-  CONSTRAINT fk_programdays_program FOREIGN KEY (ProgramID) REFERENCES Programs (ProgramID) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE Routines (
@@ -179,6 +172,20 @@ CREATE TABLE Routines (
   PRIMARY KEY (RoutineID),
   KEY ix_routines_program (ProgramID, OrderIndex),
   CONSTRAINT fk_routines_program FOREIGN KEY (ProgramID) REFERENCES Programs (ProgramID) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- The planned weekdays, 0 = Monday. It can be empty. In a program on set days (Schedule = 'days') a row's RoutineID
+-- is that weekday's routine and a weekday with no routine is a rest day (routine planning spec §2); in rotation the
+-- RoutineID is only kept, so switching back to set days restores it.
+CREATE TABLE ProgramDays (
+  ProgramID INT NOT NULL,
+  Weekday TINYINT NOT NULL,
+  RoutineID INT NULL,
+  PRIMARY KEY (ProgramID, Weekday),
+  KEY ix_programdays_routine (RoutineID),
+  CONSTRAINT ck_programdays_weekday CHECK (Weekday BETWEEN 0 AND 6),
+  CONSTRAINT fk_programdays_program FOREIGN KEY (ProgramID) REFERENCES Programs (ProgramID) ON DELETE CASCADE,
+  CONSTRAINT fk_programdays_routine FOREIGN KEY (RoutineID) REFERENCES Routines (RoutineID) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- An exercise is never deleted from under a routine: the own-exercise delete takes it out of routines first (prideUserRoutes).
@@ -211,6 +218,23 @@ CREATE TABLE RoutineItems (
   CONSTRAINT ck_routineitems_rest CHECK (RestSeconds IS NULL OR RestSeconds BETWEEN 0 AND 3600),
   CONSTRAINT fk_routineitems_routine FOREIGN KEY (RoutineID) REFERENCES Routines (RoutineID) ON DELETE CASCADE,
   CONSTRAINT fk_routineitems_exercise FOREIGN KEY (ExerciseID) REFERENCES Exercises (ExerciseID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- A ramp's sets (routine planning spec §1): rows only for an item that goes set by set, one per set, numbered
+-- 1…Sets. The item's own RepsMin, RepsMax and TargetWeight are NULL then; its TargetUnit is the whole ramp's.
+CREATE TABLE RoutineItemSets (
+  ItemID INT NOT NULL,
+  SetNo TINYINT NOT NULL,
+  RepsMin TINYINT NOT NULL,
+  RepsMax TINYINT NOT NULL,
+  TargetWeight DECIMAL(6,2) NULL,
+  PRIMARY KEY (ItemID, SetNo),
+  CONSTRAINT ck_routineitemsets_no CHECK (SetNo BETWEEN 1 AND 20),
+  CONSTRAINT ck_routineitemsets_repsmin CHECK (RepsMin BETWEEN 1 AND 100),
+  CONSTRAINT ck_routineitemsets_repsmax CHECK (RepsMax BETWEEN 1 AND 100),
+  CONSTRAINT ck_routineitemsets_range CHECK (RepsMin <= RepsMax),
+  CONSTRAINT ck_routineitemsets_weight CHECK (TargetWeight IS NULL OR TargetWeight BETWEEN 0 AND 2000),
+  CONSTRAINT fk_routineitemsets_item FOREIGN KEY (ItemID) REFERENCES RoutineItems (ItemID) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ---- Workouts (milestone 3): sets keep the number and unit as entered; history outlives the plan ----
@@ -284,6 +308,8 @@ CREATE TABLE Suggestions (
   ProposedRepsMin TINYINT NULL,
   ProposedRepsMax TINYINT NULL,
   ProposedSeconds INT NULL,
+  ProposedShift DECIMAL(6,2) NULL,
+  ProposedRepsShift TINYINT NULL,
   BasedOnWorkoutID INT NULL,
   State VARCHAR(9) NOT NULL DEFAULT 'open',
   CreatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -296,6 +322,8 @@ CREATE TABLE Suggestions (
   CONSTRAINT ck_suggestions_repsmax CHECK (ProposedRepsMax IS NULL OR ProposedRepsMax BETWEEN 1 AND 100),
   CONSTRAINT ck_suggestions_range CHECK (ProposedRepsMin IS NULL OR ProposedRepsMax IS NULL OR ProposedRepsMin <= ProposedRepsMax),
   CONSTRAINT ck_suggestions_seconds CHECK (ProposedSeconds IS NULL OR ProposedSeconds BETWEEN 1 AND 36000),
+  CONSTRAINT ck_suggestions_shift CHECK (ProposedShift IS NULL OR (ProposedShift > 0 AND ProposedShift <= 2000)),
+  CONSTRAINT ck_suggestions_repsshift CHECK (ProposedRepsShift IS NULL OR ProposedRepsShift BETWEEN 1 AND 100),
   CONSTRAINT ck_suggestions_state CHECK (State IN ('open', 'accepted', 'dismissed', 'withdrawn')),
   CONSTRAINT fk_suggestions_user FOREIGN KEY (UserID) REFERENCES Users (UserID) ON DELETE CASCADE,
   CONSTRAINT fk_suggestions_item FOREIGN KEY (ItemID) REFERENCES RoutineItems (ItemID) ON DELETE CASCADE,

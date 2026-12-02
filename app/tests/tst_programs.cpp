@@ -1,5 +1,6 @@
 // The Programs service against a faked server: the list, the open program and routine, every write replacing the
 // open copy, Today with the app's own date, the starters, refusals, and something deleted elsewhere.
+#include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -132,6 +133,62 @@ private slots:
         QCOMPARE(lastBody("POST", p("/routines/reorder")),
                  QJsonObject({{"programId", 5}, {"order", QJsonArray{51, 50}}}));
         QCOMPARE(lastBody("PUT", p("/programs/5/days")).value("days").toArray(), QJsonArray({0, 2}));
+    }
+
+    void aScheduleSwitchSendsItsDaysOnlyWhenGiven()
+    {
+        server->methodResponses["PUT " + p("/programs/5/schedule")] = program;
+        QSignalSpy saved(programs.get(), &Programs::saved);
+        programs->setSchedule(5, "days", QVariantList{QVariantMap{{"weekday", 0}, {"routineId", 50}},
+                                                      QVariantMap{{"weekday", 3}, {"routineId", 51}}});
+        QTRY_COMPARE(saved.size(), 1);
+        QCOMPARE(saved.first().at(0).toString(), QStringLiteral("schedule"));
+        const QJsonObject sent = lastBody("PUT", p("/programs/5/schedule"));
+        QCOMPARE(sent.value("schedule").toString(), QStringLiteral("days"));
+        QCOMPARE(sent.value("days").toArray(),
+                 QJsonArray({QJsonObject{{"weekday", 0}, {"routineId", 50}}, QJsonObject{{"weekday", 3}, {"routineId", 51}}}));
+        QCOMPARE(programs->currentId(), 5);
+        // A bare switch leaves the days to the server (it keeps them or fills them, spec section 2).
+        programs->setSchedule(5, "rotation");
+        QTRY_COMPARE(saved.size(), 2);
+        const QJsonObject bare = lastBody("PUT", p("/programs/5/schedule"));
+        QCOMPARE(bare.value("schedule").toString(), QStringLiteral("rotation"));
+        QVERIFY(!bare.contains("days"));
+    }
+
+    void aScheduleSwitchTakesADaysArrayFromQml()
+    {
+        server->methodResponses["PUT " + p("/programs/5/schedule")] = program;
+        QSignalSpy saved(programs.get(), &Programs::saved);
+        QJSEngine engine;
+        QJSValue entry = engine.newObject();
+        entry.setProperty("weekday", 2);
+        entry.setProperty("routineId", 50);
+        QJSValue arr = engine.newArray(1);
+        arr.setProperty(0, entry);
+        programs->setSchedule(5, "days", QVariant::fromValue(arr));
+        QTRY_COMPARE(saved.size(), 1);
+        QCOMPARE(lastBody("PUT", p("/programs/5/schedule")).value("days").toArray(),
+                 QJsonArray({QJsonObject{{"weekday", 2}, {"routineId", 50}}}));
+    }
+
+    void aRampGoesAsSentAndANullRampClearsIt()
+    {
+        server->methodResponses["PUT " + p("/routine-items/500")] = program;
+        QSignalSpy saved(programs.get(), &Programs::saved);
+        const QVariantList ramp{QVariantMap{{"repsMin", 10}, {"repsMax", 12}, {"targetWeight", 135}},
+                                QVariantMap{{"repsMin", 8}, {"repsMax", 10}, {"targetWeight", 155}},
+                                QVariantMap{{"repsMin", 6}, {"repsMax", 8}, {"targetWeight", 175}}};
+        programs->updateItem(500, {{"sets", 3}, {"targetUnit", "lb"}, {"ramp", ramp}});
+        QTRY_COMPARE(saved.size(), 1);
+        const QJsonArray sent = lastBody("PUT", p("/routine-items/500")).value("ramp").toArray();
+        QCOMPARE(sent.size(), 3);
+        QCOMPARE(sent.at(2).toObject().value("targetWeight").toDouble(), 175.0);
+        programs->updateItem(500, {{"sets", 3}, {"repsMin", 8}, {"repsMax", 12}, {"ramp", QVariant::fromValue(nullptr)}});
+        QTRY_COMPARE(saved.size(), 2);
+        const QJsonObject plain = lastBody("PUT", p("/routine-items/500"));
+        QVERIFY(plain.contains("ramp"));
+        QVERIFY(plain.value("ramp").isNull());
     }
 
     void todaySendsTheAppsOwnDate()

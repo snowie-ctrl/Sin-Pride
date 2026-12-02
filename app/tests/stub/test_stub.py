@@ -16,7 +16,7 @@ SHAPE = {"id", "key", "source", "licence", "name", "category", "level", "measure
 @pytest.fixture
 def client(monkeypatch):
     for name in ("STUB_NEW_DEVICE", "STUB_CATALOG_DOWN", "STUB_PICTURES_FAIL", "STUB_SLOW", "STUB_SEED", "STUB_INTRO",
-                 "STUB_TODAY"):
+                 "STUB_TODAY", "STUB_PLAN"):
         monkeypatch.delenv(name, raising=False)
     # The fixture, even once a real snapshot sits in snapshot/, so these checks never depend on it.
     monkeypatch.setenv("STUB_SNAPSHOT", str(stub.HERE / "fixture"))
@@ -144,7 +144,8 @@ def test_programsRoutinesAndItemsAnswerTheWholeProgram(client):
     program = send(client, "post", "/routines/reorder", {"programId": program["id"], "order": [b, a]}).get_json()["data"]
     assert [r["title"] for r in program["routines"]] == ["B", "A"]
     program = send(client, "put", f"/programs/{program['id']}/days", {"days": [4, 0]}).get_json()["data"]
-    assert program["days"] == [0, 4]
+    assert program["days"] == [{"weekday": 0, "routineId": None}, {"weekday": 4, "routineId": None}]
+    assert program["schedule"] == "rotation" and item["ramp"] is None
     bad = send(client, "put", f"/routine-items/{item['id']}", {**item, "repsMin": 20})
     assert bad.status_code == 400 and bad.get_json()["field"] == "repsMax"
     assert send(client, "get", "/programs/999").status_code == 404
@@ -177,6 +178,8 @@ def test_todayWithASeededProgram(client, monkeypatch):
     assert data["program"]["title"] == "Upper/Lower"
     assert data["nextUp"]["title"] == "Lower"          # the seeded workout was Upper
     assert data["week"][0]["done"] is True
+    assert (data["schedule"], data["restDay"], data["today"]) == ("rotation", False, None)
+    assert all(d["routine"] is None for d in data["week"])
     assert get(client, "/today").status_code == 400
 
 
@@ -388,3 +391,199 @@ def test_theDraftLeavesOutAnExerciseThatLeftTheCatalog(client):
     shown[0]["removed"] = True
     data = get(client, f"/workouts/draft?routineId={routine['id']}").get_json()["data"]
     assert [i["exerciseId"] for i in data["items"]] == [shown[1]["id"]] and data["leftOut"] == 1
+
+
+# ---- Routine planning: ramps and set days (docs/superpowers/specs/2026-12-01-routine-planning-design.md) ----
+
+RAMP = [{"repsMin": 10, "repsMax": 12, "targetWeight": 135}, {"repsMin": 8, "repsMax": 10, "targetWeight": 155},
+        {"repsMin": 6, "repsMax": 8, "targetWeight": 175}]
+
+
+def rampBody(routine, pairs, day="2026-11-16"):
+    """A workout logging the routine's first item, one set per (weight, reps) pair."""
+    item = routine["items"][0]
+    return {"clientId": str(uuid.uuid4()), "performedOn": day, "routineId": routine["id"], "note": None,
+            "exercises": [{"exerciseId": item["exerciseId"], "itemId": item["id"],
+                           "sets": [{"weight": w, "weightUnit": "lb", "reps": r} for w, r in pairs]}]}
+
+
+def test_aRampIsStoredAndAnswered(client):
+    program, routine = routineWith(client, ramp=RAMP, targetUnit="lb")
+    item = routine["items"][0]
+    assert item["ramp"] == [{"repsMin": 10, "repsMax": 12, "targetWeight": 135.0},
+                            {"repsMin": 8, "repsMax": 10, "targetWeight": 155.0},
+                            {"repsMin": 6, "repsMax": 8, "targetWeight": 175.0}]
+    assert (item["sets"], item["repsMin"], item["repsMax"], item["targetWeight"], item["targetUnit"]) == \
+        (3, None, None, None, "lb")
+    draft = getData(client, f"/workouts/draft?routineId={routine['id']}")
+    assert draft["items"][0]["ramp"] == item["ramp"]
+
+
+def test_aRampIsRefusedWhereItCannotBe(client):
+    program, routine = routineWith(client, **CURL)
+    plank = send(client, "post", "/routine-items", {"routineId": routine["id"], "exerciseId": 6,
+                                                    "ramp": [{"repsMin": 1, "repsMax": 2, "targetWeight": None}]})
+    assert plank.status_code == 400 and plank.get_json()["field"] == "ramp"
+    wrongSets = send(client, "post", "/routine-items", {"routineId": routine["id"], "exerciseId": 1, "sets": 2,
+                                                        "ramp": RAMP, "targetUnit": "lb"})
+    assert wrongSets.status_code == 400 and wrongSets.get_json()["field"] == "sets"
+
+
+def test_toppingOutARampShiftsEverySetWhenTaken(client):
+    program, routine = routineWith(client, ramp=RAMP, targetUnit="lb")
+    saved = client.post(API + "/workouts", json=rampBody(routine, [(135, 12), (155, 10), (175, 8)]),
+                        headers=AUTH).get_json()["data"]
+    step = saved["suggestions"][0]
+    assert (step["kind"], step["shift"], step["unit"], step["weight"], step["repsShift"]) == \
+        ("increase", 5.0, "lb", None, None)
+    assert client.post(f"{API}/suggestions/{step['id']}/accept", headers=AUTH).status_code == 200
+    item = getData(client, f"/programs/{program['id']}")["routines"][0]["items"][0]
+    assert [s["targetWeight"] for s in item["ramp"]] == [140.0, 160.0, 180.0]
+    assert [(s["repsMin"], s["repsMax"]) for s in item["ramp"]] == [(10, 12), (8, 10), (6, 8)]
+
+
+def test_aBodyweightRampRaisesEveryRangeByTwo(client):
+    ladder = [{"repsMin": 8, "repsMax": 10, "targetWeight": None}, {"repsMin": 6, "repsMax": 8, "targetWeight": None}]
+    program, routine = routineWith(client, exerciseId=7, ramp=ladder)
+    item = routine["items"][0]
+    assert item["targetUnit"] is None
+    body = rampBody(routine, [])
+    body["exercises"][0]["sets"] = [{"reps": 10}, {"reps": 8}]
+    step = client.post(API + "/workouts", json=body, headers=AUTH).get_json()["data"]["suggestions"][0]
+    assert (step["repsShift"], step["shift"]) == (2, None)
+    client.post(f"{API}/suggestions/{step['id']}/accept", headers=AUTH)
+    item = getData(client, f"/programs/{program['id']}")["routines"][0]["items"][0]
+    assert [(s["repsMin"], s["repsMax"]) for s in item["ramp"]] == [(10, 12), (8, 10)]
+
+
+def test_turningARampBackIntoAPlainItemWithdrawsItsStepUp(client):
+    program, routine = routineWith(client, ramp=RAMP, targetUnit="lb")
+    item = routine["items"][0]
+    saved = client.post(API + "/workouts", json=rampBody(routine, [(135, 12), (155, 10), (175, 8)]),
+                        headers=AUTH).get_json()["data"]
+    assert saved["suggestions"]
+    plain = {**item, "ramp": None, "sets": 3, "repsMin": 8, "repsMax": 12, "targetWeight": 175, "targetUnit": "lb"}
+    answer = send(client, "put", f"/routine-items/{item['id']}", plain)
+    assert answer.status_code == 200 and answer.get_json()["data"]["routines"][0]["items"][0]["ramp"] is None
+    # Withdrawn, and settled again against the plain targets: 12/10/8 reps don't top 8–12 on every set.
+    assert getData(client, "/today?date=2026-11-17")["nextUp"]["items"][0]["suggestion"] is None
+    assert [s["state"] for s in stub.state["people"][stub.UID]["suggestions"]] == ["withdrawn"]
+
+
+def twoRoutines(client):
+    """A new active program with routines A and B, planned on Mon, Tue, Thu and Fri."""
+    program = send(client, "post", "/programs", {"title": "Mine"}).get_json()["data"]
+    send(client, "post", "/routines", {"programId": program["id"], "title": "A"})
+    program = send(client, "post", "/routines", {"programId": program["id"], "title": "B"}).get_json()["data"]
+    program = send(client, "put", f"/programs/{program['id']}/days", {"days": [0, 1, 3, 4]}).get_json()["data"]
+    a, b = (r["id"] for r in program["routines"])
+    return program, a, b
+
+
+def test_switchingToSetDaysFillsThemInRotationOrderAndSwitchingBackKeepsThem(client):
+    program, a, b = twoRoutines(client)
+    pid = program["id"]
+    seeded = [{"weekday": 0, "routineId": a}, {"weekday": 1, "routineId": b}, {"weekday": 3, "routineId": a},
+              {"weekday": 4, "routineId": b}]
+    days = send(client, "put", f"/programs/{pid}/schedule", {"schedule": "days"}).get_json()["data"]
+    assert days["schedule"] == "days" and days["days"] == seeded
+    refused = send(client, "put", f"/programs/{pid}/days", {"days": [2]})
+    assert refused.status_code == 400 and refused.get_json()["field"] == "schedule"
+    back = send(client, "put", f"/programs/{pid}/schedule", {"schedule": "rotation"}).get_json()["data"]
+    assert back["schedule"] == "rotation" and [d["weekday"] for d in back["days"]] == [0, 1, 3, 4]
+    again = send(client, "put", f"/programs/{pid}/schedule", {"schedule": "days"}).get_json()["data"]
+    assert again["days"] == seeded
+    row = next(r for r in get(client, "/programs").get_json()["data"] if r["id"] == pid)
+    assert row["schedule"] == "days" and row["days"] == seeded
+
+
+def test_setDaysSentReplaceTheDaysAndAreChecked(client):
+    program, a, b = twoRoutines(client)
+    pid = program["id"]
+    chosen = send(client, "put", f"/programs/{pid}/schedule",
+                  {"schedule": "days", "days": [{"weekday": 2, "routineId": b}]}).get_json()["data"]
+    assert chosen["days"] == [{"weekday": 2, "routineId": b}]
+    stranger = send(client, "put", f"/programs/{pid}/schedule",
+                    {"schedule": "days", "days": [{"weekday": 2, "routineId": 99999}]})
+    assert stranger.status_code == 400 and stranger.get_json()["field"] == "days"
+    unknown = send(client, "put", f"/programs/{pid}/schedule", {"schedule": "weekly"})
+    assert unknown.status_code == 400 and unknown.get_json()["field"] == "schedule"
+    assert send(client, "put", "/programs/99999/schedule", {"schedule": "days"}).status_code == 404
+
+
+def test_aDeletedRoutinesDaysBecomeRestDays(client):
+    program, a, b = twoRoutines(client)
+    send(client, "put", f"/programs/{program['id']}/schedule", {"schedule": "days"})
+    left = send(client, "delete", f"/routines/{b}").get_json()["data"]
+    assert left["days"] == [{"weekday": 0, "routineId": a}, {"weekday": 3, "routineId": a}]
+
+
+def test_duplicatingASetDaysProgramMapsItsDaysAndCopiesItsRamps(client):
+    program, routine = routineWith(client, ramp=RAMP, targetUnit="lb")
+    send(client, "put", f"/programs/{program['id']}/days", {"days": [0, 3]})
+    send(client, "put", f"/programs/{program['id']}/schedule", {"schedule": "days"})
+    copied = send(client, "post", f"/programs/{program['id']}/duplicate").get_json()["data"]
+    newRoutine = copied["routines"][0]["id"]
+    assert copied["schedule"] == "days" and newRoutine != routine["id"]
+    assert copied["days"] == [{"weekday": 0, "routineId": newRoutine}, {"weekday": 3, "routineId": newRoutine}]
+    assert copied["routines"][0]["items"][0]["ramp"] == routine["items"][0]["ramp"]
+
+
+def test_todayOnSetDaysFollowsTheCalendar(client):
+    program, a, b = twoRoutines(client)
+    send(client, "put", f"/programs/{program['id']}/schedule", {"schedule": "days"})
+    monday = getData(client, "/today?date=2026-11-16")
+    assert monday["schedule"] == "days" and monday["restDay"] is False
+    assert monday["today"] == {"routineId": a, "title": "A"} and monday["nextUp"]["routineId"] == a
+    assert monday["plannedDay"] == "2026-11-16"
+    wednesday = getData(client, "/today?date=2026-11-18")
+    assert wednesday["restDay"] is True and wednesday["today"] is None
+    assert wednesday["nextUp"]["routineId"] == a and wednesday["plannedDay"] == "2026-11-19"
+    assert [d["routine"]["title"] if d["routine"] else None for d in wednesday["week"]] == \
+        ["A", "B", None, "A", "B", None, None]
+    # Nothing carries over: Tuesday is B's whatever Monday held.
+    assert getData(client, "/today?date=2026-11-17")["today"]["routineId"] == b
+
+
+def test_aWorkoutLoggedOnARoutinesDayMovesTodayOn(client):
+    program, a, b = twoRoutines(client)
+    send(client, "put", f"/programs/{program['id']}/schedule", {"schedule": "days"})
+    send(client, "post", "/routine-items", {"routineId": a, "exerciseId": 1, **CURL})
+    routine = getData(client, f"/programs/{program['id']}")["routines"][0]
+    saved = log(client, routine, [10, 10, 10], day="2026-11-16").get_json()["data"]
+    assert saved["nextUp"] == {"routineId": b, "title": "B"}       # the first assigned day after Monday: Tuesday
+    monday = getData(client, "/today?date=2026-11-16")
+    assert monday["today"]["routineId"] == a and monday["restDay"] is False
+    assert monday["nextUp"]["routineId"] == b and monday["plannedDay"] == "2026-11-17"
+    assert monday["week"][0]["done"] is True and monday["week"][0]["routine"]["routineId"] == a
+
+
+def test_theDraftByDateFollowsTheChosenDate(client):
+    program, a, b = twoRoutines(client)
+    send(client, "put", f"/programs/{program['id']}/schedule", {"schedule": "days"})
+    assert getData(client, "/workouts/draft?date=2026-11-17")["routineId"] == b
+    assert getData(client, "/workouts/draft?date=2026-11-18")["routineId"] == a    # a rest date: Thursday's
+    assert getData(client, f"/workouts/draft?date=2026-11-17&routineId={a}")["routineId"] == a
+    send(client, "put", f"/programs/{program['id']}/schedule", {"schedule": "rotation"})
+    assert getData(client, "/workouts/draft?date=2026-11-17")["routineId"] == a     # rotation: next up
+    assert client.get(API + "/workouts/draft?date=17-11-2026", headers=AUTH).status_code == 400
+
+
+def test_theDraftByDateWithNothingToFollowIsNull(client):
+    answer = client.get(API + "/workouts/draft?date=2026-11-17", headers=AUTH).get_json()
+    assert answer == {"status": "ok", "data": None}
+
+
+def test_theSetDaysSeedShowsARestDayAndARampsStepUp(client, monkeypatch):
+    monkeypatch.setenv("STUB_SEED", "1")
+    monkeypatch.setenv("STUB_PLAN", "days")
+    monkeypatch.setenv("STUB_TODAY", "2026-11-18")
+    stub.reset()
+    today = getData(client, "/today?date=2026-11-18")                # a Wednesday
+    assert today["schedule"] == "days" and today["restDay"] is True
+    assert today["nextUp"]["title"] == "Upper" and today["plannedDay"] == "2026-11-19"
+    assert [d["routine"]["title"] if d["routine"] else None for d in today["week"]] == \
+        ["Upper", "Lower", None, "Upper", "Lower", None, None]
+    first = today["nextUp"]["items"][0]
+    assert [s["targetWeight"] for s in first["ramp"]] == [40.0, 50.0, 60.0]
+    assert first["suggestion"]["kind"] == "increase" and first["suggestion"]["shift"] == 5.0

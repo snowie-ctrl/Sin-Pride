@@ -85,6 +85,31 @@ private slots:
         QCOMPARE(workouts->editingId(), 0);
     }
 
+    void startingByDateTakesTheRoutineTheServerPicks()
+    {
+        workouts->startForDate("2026-11-18");
+        QCOMPARE(workouts->routineId(), 0);
+        QVERIFY(workouts->draftLoading());
+        QTRY_COMPARE(workouts->routineId(), 50);
+        QVERIFY(!workouts->draftLoading());
+        QCOMPARE(workouts->draft().value("title").toString(), QStringLiteral("Upper"));
+        const QUrlQuery asked(server->requests.last());
+        QCOMPARE(asked.queryItemValue("date"), QStringLiteral("2026-11-18"));
+        QVERIFY(!asked.hasQueryItem("routineId"));
+        QCOMPARE(workouts->editingId(), 0);
+    }
+
+    void aDateWithNothingToFollowIsAFreeWorkout()
+    {
+        server->responses[p("/workouts/draft")] = R"({"status":"ok","data":null})";
+        QSignalSpy failed(workouts.get(), &Workouts::failed);
+        workouts->startForDate("2026-11-18");
+        QTRY_VERIFY(!workouts->draftLoading());
+        QCOMPARE(workouts->routineId(), 0);
+        QVERIFY(workouts->draft().isEmpty());
+        QCOMPARE(failed.size(), 0);
+    }
+
     void aFreeWorkoutAsksForNoDraft()
     {
         workouts->startNew(0);

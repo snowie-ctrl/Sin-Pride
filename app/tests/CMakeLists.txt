@@ -67,7 +67,7 @@ pride_test(tst_profile
 
 pride_test(tst_programs
     SOURCES tst_programs.cpp FakeServer.h ${PRIDE_API} ../services/Programs.h ../services/Programs.cpp
-    LIBS Qt6::Network)
+    LIBS Qt6::Network Qt6::Qml)
 
 pride_test(tst_workouts
     SOURCES tst_workouts.cpp FakeServer.h ${PRIDE_API} ../services/Workouts.h ../services/Workouts.cpp

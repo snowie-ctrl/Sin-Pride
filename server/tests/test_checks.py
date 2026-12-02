@@ -280,3 +280,101 @@ def test_eachMeasuresGoodSets():
     assert ran["distance"] == 5.0 and ran["seconds"] is None
     # Nulls for fields the measure does not use are fine: the app sends every field.
     assert checks.workoutSet("time", {"seconds": 45, "weight": None, "reps": None})["reps"] is None
+
+
+# ---- Ramps and schedules (routine planning spec §1, §2, §3) ----
+
+RAMP = [{"repsMin": 10, "repsMax": 12, "targetWeight": 135}, {"repsMin": 8, "repsMax": 10, "targetWeight": 155},
+        {"repsMin": 6, "repsMax": 8, "targetWeight": 175}]
+
+
+def rampItem(**changes):
+    return {"sets": None, "targetUnit": "lb", "restSeconds": 90, "note": None, "ramp": RAMP, **changes}
+
+
+def test_aRampIsCleanedAndSetsComeFromIt():
+    clean = checks.itemTargets("weight_reps", rampItem())
+    assert clean["sets"] == 3 and clean["repsMin"] is None and clean["repsMax"] is None
+    assert clean["targetWeight"] is None and clean["targetUnit"] == "lb"
+    assert clean["ramp"] == [{"repsMin": 10, "repsMax": 12, "targetWeight": 135.0},
+                             {"repsMin": 8, "repsMax": 10, "targetWeight": 155.0},
+                             {"repsMin": 6, "repsMax": 8, "targetWeight": 175.0}]
+
+
+def test_aPlainItemHasNoRamp():
+    clean = checks.itemTargets("weight_reps", {"sets": 3, "repsMin": 8, "repsMax": 12, "targetWeight": 135,
+                                               "targetUnit": "lb"})
+    assert clean["ramp"] is None and clean["sets"] == 3 and clean["targetWeight"] == 135.0
+
+
+def test_aBodyweightRampHasNoWeightsAndNoUnit():
+    sets = [{"repsMin": 10, "repsMax": 12, "targetWeight": None}, {"repsMin": 6, "repsMax": 8, "targetWeight": None}]
+    clean = checks.itemTargets("reps", rampItem(ramp=sets, targetUnit=None))
+    assert clean["sets"] == 2 and clean["targetUnit"] is None and clean["ramp"][1]["targetWeight"] is None
+
+
+def test_sendingSetsThatMatchTheRampIsFine():
+    assert checks.itemTargets("weight_reps", rampItem(sets=3))["sets"] == 3
+
+
+@pytest.mark.parametrize("measure,changes,field", [
+    ("time", {"targetUnit": None}, "ramp"),                           # only weight × reps and reps ramp
+    ("distance_time", {"targetUnit": None}, "ramp"),
+    ("time", {}, "targetUnit"),                                       # a field the measure doesn't take comes first
+    ("weight_reps", {"ramp": []}, "ramp"),                            # 1 to 20 sets
+    ("weight_reps", {"ramp": RAMP * 7}, "ramp"),
+    ("weight_reps", {"ramp": "3x"}, "ramp"),
+    ("weight_reps", {"ramp": [5]}, "ramp"),
+    ("weight_reps", {"ramp": [{**RAMP[0], "repsMin": 0}]}, "ramp"),
+    ("weight_reps", {"ramp": [{**RAMP[0], "repsMax": 101}]}, "ramp"),
+    ("weight_reps", {"ramp": [{**RAMP[0], "repsMin": 12, "repsMax": 10}]}, "ramp"),
+    ("weight_reps", {"ramp": [{**RAMP[0], "targetWeight": 2001}]}, "ramp"),
+    ("weight_reps", {"ramp": [{**RAMP[0], "targetWeight": True}]}, "ramp"),
+    ("weight_reps", {"ramp": [RAMP[0], {**RAMP[1], "targetWeight": None}]}, "ramp"),   # weight × reps: every set
+    ("reps", {"ramp": [RAMP[0], {**RAMP[1], "targetWeight": None}]}, "ramp"),          # reps: all or none
+    ("weight_reps", {"sets": 4}, "sets"),                              # sets must be the ramp's
+    ("weight_reps", {"repsMin": 8}, "repsMin"),                        # set per set in a ramp
+    ("weight_reps", {"repsMax": 12}, "repsMax"),
+    ("weight_reps", {"targetWeight": 135}, "targetWeight"),
+    ("weight_reps", {"targetUnit": None}, "targetUnit"),               # weights need their unit
+    ("weight_reps", {"targetUnit": "st"}, "targetUnit"),
+])
+def test_aBadRampIsRefusedNamingTheField(measure, changes, field):
+    assert refused(checks.itemTargets, measure, rampItem(**changes)) == field
+
+
+def test_aBodyweightRampTakesNoUnit():
+    sets = [{"repsMin": 10, "repsMax": 12, "targetWeight": None}]
+    assert refused(checks.itemTargets, "reps", rampItem(ramp=sets, targetUnit="lb")) == "targetUnit"
+
+
+def test_aRampsSetProblemSaysWhichSet():
+    with pytest.raises(Refusal) as caught:
+        checks.itemTargets("weight_reps", rampItem(ramp=[RAMP[0], {**RAMP[1], "repsMin": 11}]))
+    assert caught.value.message == "set 2: repsMax must be at least repsMin"
+
+
+@pytest.mark.parametrize("value", ["rotation", "days"])
+def test_aScheduleIsOneOfTwo(value):
+    assert checks.schedule(value) == value
+
+
+@pytest.mark.parametrize("value", [None, "weekly", "", 1])
+def test_aBadScheduleIsRefused(value):
+    assert refused(checks.schedule, value) == "schedule"
+
+
+def test_dayAssignmentsAreSortedPairs():
+    given = [{"weekday": 3, "routineId": 50}, {"weekday": 0, "routineId": 50}, {"weekday": 1, "routineId": 51}]
+    assert checks.dayAssignments(given, [50, 51]) == [(0, 50), (1, 51), (3, 50)]
+    assert checks.dayAssignments([], [50]) == []
+
+
+@pytest.mark.parametrize("value", [
+    None, [0, 1], [{"weekday": 7, "routineId": 50}], [{"weekday": -1, "routineId": 50}],
+    [{"weekday": 0, "routineId": 50}, {"weekday": 0, "routineId": 51}],        # a weekday holds one routine
+    [{"weekday": 0, "routineId": 99}],                                          # not this program's
+    [{"weekday": 0, "routineId": None}], [{"weekday": True, "routineId": 50}], [{"weekday": 0}],
+])
+def test_badDayAssignmentsAreRefused(value):
+    assert refused(checks.dayAssignments, value, [50, 51]) == "days"

@@ -3,7 +3,8 @@
 The contract between Pride's apps (the desktop app in `app/`, and the iOS app of part 2) and the routes on plutus:
 `server/prideRoutes.py` and `server/prideUserRoutes.py` at `/api/pride` and, for the catalog importer only, `server/prideAdminRoutes.py` at
 `/api/pride-admin`. The desktop app's stub (`app/tests/stub/stub_server.py`) imitates `/api/pride`. Milestones 1
-to 3's routes are below; each later milestone adds its own.
+to 3's routes are below, with routine planning's ramps and set days
+(`docs/superpowers/specs/2026-12-01-routine-planning-design.md`); each later change adds its own.
 
 ## Conventions
 
@@ -110,27 +111,53 @@ to a program answers with the whole program, so the app replaces its copy; activ
 | `POST /programs/<id>/duplicate` | | `data: program` (new, not active); `409` at 20 programs |
 | `DELETE /programs/<id>` | | `data: [program row]` |
 | `POST /programs/<id>/activate` | | `data: [program row]` |
-| `PUT /programs/<id>/days` | `{days: [weekdays]}` | `data: program` |
+| `PUT /programs/<id>/days` | `{days: [weekdays]}` | `data: program`; `400` naming `schedule` for a program on set days |
+| `PUT /programs/<id>/schedule` | `{schedule, days?}` | `data: program` |
 
 Weekdays are 0 (Monday) to 6 (Sunday). A program, a program row and an item (absent targets are `null`):
 
 ```json
-{"id": 5, "title": "Upper/Lower", "active": true, "starterKey": "upperLower", "days": [0, 3],
+{"id": 5, "title": "Upper/Lower", "active": true, "starterKey": "upperLower", "schedule": "days",
+ "days": [{"weekday": 0, "routineId": 50}, {"weekday": 3, "routineId": 51}],
  "updatedAt": "2026-11-15T09:00:00Z",
  "routines": [{"id": 50, "title": "Upper", "items": [
    {"id": 500, "exerciseId": 12, "sets": 3, "repsMin": 8, "repsMax": 12, "targetWeight": 135.0,
     "targetUnit": "lb", "targetSeconds": null, "targetDistance": null, "distanceUnit": null,
-    "restSeconds": 90, "note": null}]}]}
+    "restSeconds": 90, "note": null, "ramp": null}]},
+   {"id": 51, "title": "Lower", "items": []}]}
 ```
 
 ```json
-{"id": 5, "title": "Upper/Lower", "active": true, "starterKey": "upperLower", "days": [0, 3],
+{"id": 5, "title": "Upper/Lower", "active": true, "starterKey": "upperLower", "schedule": "days",
+ "days": [{"weekday": 0, "routineId": 50}, {"weekday": 3, "routineId": 51}],
  "routineCount": 2, "updatedAt": "2026-11-15T09:00:00Z"}
 ```
 
 The first program a person makes is active. Duplicate makes "<title> copy" (60 characters at most), not active, with
-the same days, routines and items. Deleting the active program leaves none active. A refused field is `400` naming it
-(a blank or over-long `title`, `days` that are not distinct weekdays 0 to 6); an id that is not the person's is `404`.
+the same schedule, days (their routines mapped onto the copy's), routines and items (ramps included). Deleting the
+active program leaves none active. A refused field is `400` naming it (a blank or over-long `title`, `days` that are
+not distinct weekdays 0 to 6); an id that is not the person's is `404`.
+
+A program's `schedule` is `rotation` (the default; every program made before routine planning is one) or `days`.
+`days` is sorted by weekday, `[{weekday, routineId}]`:
+- **In rotation** the weekdays are the planned days, and next up follows the rotation whatever the day. A
+  `routineId` may still be set there: it is an assignment kept from set days, so switching back restores it. The app
+  ignores it.
+- **On set days** each listed weekday holds that routine, and every weekday not listed is a rest day. A weekday holds
+  at most one routine; a routine may hold several weekdays. A deleted routine's weekday becomes a rest day: it is left
+  out of `days`.
+
+`PUT /programs/<id>/schedule` `{schedule, days?}`:
+- `schedule: "rotation"` with `days: [weekdays]` sets the planned days, with no routine on any.
+- `schedule: "days"` with `days: [{weekday, routineId}]` sets each day's routine. Each `routineId` must be a routine of
+  this program, and each weekday may appear once (`400` naming `days`).
+- Without `days`, a switch to set days keeps the assignments stored from before; with none stored, it fills the
+  planned days in rotation order (with Upper and Lower planned on Mon, Tue, Thu and Fri: Mon Upper, Tue Lower, Thu
+  Upper, Fri Lower). A switch to rotation without `days` keeps the days as they are.
+- A `schedule` other than `rotation` or `days` is `400` naming `schedule`.
+
+`PUT /programs/<id>/days` sets a rotation program's planned days; each weekday that stays keeps the routine stored on
+it. For a program on set days it is `400` naming `schedule`: send its days to `/schedule`.
 
 ## Routines and items
 
@@ -151,9 +178,27 @@ routines (or the routine's items), each once.
 | `POST /routine-items/reorder` | `{routineId, order: [ids]}` | `data: program` |
 
 A new item's targets default by its exercise's measure and the person's goal (3 sets of the goal's rep range; 3 x 30 s;
-one set for distance and time); targets sent with it replace those. `PUT` sends every target: one left out is cleared.
-Only exercises in the catalog or the person's own, not hidden, can be added; one hidden later stays in its routines.
-A refused field is `400` naming it; an id that is not the person's is `404`.
+one set for distance and time); targets sent with it replace those. `PUT` sends every target: one left out is cleared
+(`ramp` left out means a plain item). Only exercises in the catalog or the person's own, not hidden, can be added; one
+hidden later stays in its routines. A refused field is `400` naming it; an id that is not the person's is `404`.
+
+An item may **ramp**: `ramp` is `null` for a plain item, or one entry per set, set 1 first,
+`[{repsMin, repsMax, targetWeight}]`, as `"ramp": [{"repsMin": 10, "repsMax": 12, "targetWeight": 135.0},
+{"repsMin": 8, "repsMax": 10, "targetWeight": 155.0}, {"repsMin": 6, "repsMax": 8, "targetWeight": 175.0}]`. Rules:
+- **Measures:** only weight × reps and reps exercises can ramp.
+- **Sets:** a ramp has 1 to 20 sets, and `sets` is its length. `sets` may be left out, or must match.
+- **Item-level fields:** `repsMin`, `repsMax` and `targetWeight` are `null` on a ramped item.
+- **Weights:** for weight × reps, every set has a weight. For reps, every set has one or none does; none is a
+  bodyweight ramp.
+- **Unit:** `targetUnit` holds the ramp's unit when it has weights, and is `null` when it has none.
+- **Refusals on the item:** a ramped item sent with a non-null `repsMin`, `repsMax` or `targetWeight` is `400` naming
+  that field. A ramp with weights and no `targetUnit` (or one that is not lb or kg), or a `targetUnit` with an
+  unweighted ramp, is `400` naming `targetUnit`.
+- **Refusals:** a problem with the ramp itself is `400` naming `ramp`, with the message naming the set
+  ("set 2: repsMax must be at least repsMin"); a `sets` that doesn't match names `sets`.
+
+A `PUT` that turns an item from plain to ramp, or back, or changes a ramp's unit, withdraws the item's open step-up
+and settles its suggestions again, as the item now stands.
 
 ## Starters
 
@@ -172,7 +217,27 @@ Each starter is filled for the caller: the variant their equipment allows (gym, 
 |---|---|---|
 | `GET /today?date=YYYY-MM-DD` | | `data: {program, nextUp, plannedDay, week, crowns}`; `400` naming `date` when it is missing or not a date |
 
-`date` is the app's local date. `nextUp` is the routine after the latest workout's in the active program (by rotation, wrapping round), or the first. `plannedDay` is the first planned weekday from `date`, `date` itself unless a workout is already logged that day. `week` is the 7 days from the profile's week start holding `date`: `done` when any workout is logged that day; `planned` only on `date` and later and never on a done day. The answer: `program` is `{id, title}` or `null` (no active program); `nextUp` is `{routineId, title, items: [item]}` or `null`; `plannedDay` is a date or `null`; `week` is `[{date, weekday, planned, done}]`; `crowns` is `[record]`. Each `nextUp` item also carries `measure`, `last` and `suggestion` (as a draft item; see Workouts), and the answer carries `crowns`: the three latest crowns, newest first (see Progress).
+`date` is the app's local date. The answer: `program` is `{id, title}` or `null` (no active program); `schedule` is
+the active program's (`rotation` or `days`), or `null`; `nextUp` is `{routineId, title, items: [item]}` or `null`;
+`plannedDay` is a date or `null`; `restDay` is true or false; `today` is `{routineId, title}` or `null`; `week` is
+`[{date, weekday, planned, done, routine}]`; `crowns` is `[record]`.
+
+- **In rotation:** `nextUp` is the routine after the latest workout's in the active program (by rotation, wrapping
+  round), or the first. `plannedDay` is the first planned weekday from `date`, `date` itself unless a workout is
+  already logged that day. `restDay` is false, `today` is `null`, and every `routine` in `week` is `null`.
+- **On set days:** the calendar decides, and nothing carries over from a day that passed without its workout.
+  - `nextUp` is the routine of the first day from `date` whose weekday holds a routine (`date` itself unless a
+    workout is already logged that day), and `plannedDay` is that day; both are `null` when no weekday holds one.
+  - `restDay` is true when `date`'s weekday holds no routine and no workout is logged that day. `nextUp` is still
+    filled then, as the next day's routine.
+  - `today` is `date`'s own routine, logged or not.
+  - Each `week` day's `routine` is its weekday's routine (`{routineId, title}`, `null` on a rest day), past days
+    included.
+
+`week` is the 7 days from the profile's week start holding `date`: `done` when any workout is logged that day;
+`planned` only on `date` and later, never on a done day, and on set days only on a day holding a routine. Each `nextUp`
+item also carries `measure`, `last` and `suggestion` (as a draft item; see Workouts), and the answer carries
+`crowns`: the three latest crowns, newest first (see Progress).
 
 ## Workouts
 
@@ -182,12 +247,12 @@ A person's finished workouts, at `/api/pride/workouts`; every route needs a sess
 | Route | Body | Answer |
 |---|---|---|
 | `GET /routines` | | `data: [{id, title, programId, programTitle, active}]`: every routine of the person, the active program's first, each program's in rotation order (the Log page's menu) |
-| `GET /workouts/draft?routineId=<id>` | | `data: {routineId, title, programId, items: [draft item], leftOut}`; `400` naming `routineId` without one; `404` for a routine that is not the person's |
+| `GET /workouts/draft?routineId=<id>` or `?date=YYYY-MM-DD` | | `data: {routineId, title, programId, items: [draft item], leftOut}`; by `date`, the active program's routine for that date (on set days the date's own, or on a rest date the first assigned day's after it; in rotation next up), or `data: null` with no active program or nothing to follow; `routineId` wins when both are sent; `400` naming `routineId` with neither, or `date` when it is not a date; `404` for a routine that is not the person's |
 | `GET /workouts` | | `data: [workout row]`, newest first (by date, then by when it was saved) |
 | `GET /workouts/<id>` | | `data: workout` |
-| `POST /workouts` | a workout | `data: {workout, crowns: [crown], suggestions: [suggestion], nextUp: {routineId, title} \| null}`. A `clientId` already stored for this person answers that workout the same way, storing nothing; one another person used is `400` naming `clientId`. |
+| `POST /workouts` | a workout | `data: {workout, crowns: [crown], suggestions: [suggestion], nextUp: {routineId, title} \| null}` (`nextUp` is the routine after this one: on set days, the routine of the first assigned day after the workout's `performedOn`). A `clientId` already stored for this person answers that workout the same way, storing nothing; one another person used is `400` naming `clientId`. |
 | `PUT /workouts/<id>` | a workout (`clientId` may be left out) | as POST. The date, note, exercises and sets are replaced; the routine stays as logged. |
-| `DELETE /workouts/<id>` | | `data: {deleted: id, nextUp}` |
+| `DELETE /workouts/<id>` | | `data: {deleted: id, nextUp}`; `nextUp` as for POST, after the deleted workout's date |
 
 A workout as sent: `{clientId, performedOn, routineId, note, exercises: [{exerciseId, itemId, note, sets: [set]}]}`.
 `clientId` is a UUID the app makes, so a resend is stored once. `performedOn` is the person's own date, at most
@@ -241,21 +306,39 @@ person's units, `null` where they do not apply), `crowns` the kinds of record it
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /suggestions/<id>/accept` | | `data: {suggestion, programId}`: the proposed target written onto the routine item; `400` naming `kind` for a stall; `409 {status:"closed"}` when it is no longer open |
+| `POST /suggestions/<id>/accept` | | `data: {suggestion, programId}`: the proposed target written onto the routine item (a `shift` or `repsShift` added to every set of its ramp); `400` naming `kind` for a stall, or `shift` when the ramp has changed so that the step-up no longer fits it; `409 {status:"closed"}` when it is no longer open |
 | `POST /suggestions/<id>/dismiss` | | `data: {suggestion}`; `409 {status:"closed"}` |
 
-A suggestion: `{id, itemId, kind, weight, unit, repsMin, repsMax, seconds, basedOn, state}`. `kind` is `increase`
-(a step-up: `weight` and `unit`, or `repsMin` and `repsMax`, or `seconds`) or `stall` (no proposal; the app shows a
-tip). `state` is `open`, `accepted`, `dismissed` or `withdrawn`. They are made when a workout is saved, edited or
+A suggestion: `{id, itemId, kind, weight, unit, repsMin, repsMax, seconds, shift, repsShift, basedOn, state}`.
+`kind` is `increase` or `stall`:
+- **`increase`** (a step-up) proposes one of these:
+  - `weight` and `unit`;
+  - `repsMin` and `repsMax`;
+  - `seconds`;
+  - for a ramp, `shift` and `unit` (add `shift` to every set's weight);
+  - for a bodyweight ramp, `repsShift` (add it to every set's `repsMin` and `repsMax`; always 2).
+
+  The fields it doesn't use are `null`.
+- **`stall`** proposes nothing; the app shows a tip.
+
+`state` is `open`, `accepted`, `dismissed` or `withdrawn`. Suggestions are made when a workout is saved, edited or
 deleted, for each routine item it logged, by the item's latest workout:
 - **Step-up:** every planned set done as a working set and each at the top of the rep range, at or above the target
   weight; the proposal is the target (or, with none, the lightest set) plus the profile's increment for the
   exercise's region (upper and full: the upper one), rounded to 5 lb or 2.5 kg and at least one step up. Reps with no
   added weight: the range up 2. Time: 10 seconds more. Distance and time: none.
+- **A ramp's step-up:** working set n (warm-ups left out, in the order logged) at the top of set n's own range, at or
+  above set n's own weight, for every planned set. The whole ramp shifts: by the region's increment in the ramp's
+  unit, rounded to 5 lb or 2.5 kg and at least one step (`shift`), or for a bodyweight ramp by 2 reps on every set
+  (`repsShift`). None when a set would pass 2,000 or 100 reps.
 - **Stall:** at least four workouts, and the last three brought nothing above the best before them; once made, none
-  again until a workout improves on everything before it.
+  again until a workout improves on everything before it. A ramp's best is its best set's estimated one-rep max, as
+  for any item.
 - At most one open per item; a newer one withdraws it, and so does a latest workout that no longer earns it. A
   step-up dismissed or taken is not made again for the same workout.
+
+Taking a `shift` adds it to every set's weight of the ramp as it stands when taken; taking a `repsShift` raises every
+set's range. If the ramp has changed so that this would pass the limits, the answer is `400` naming `shift`.
 
 ## Admin (`/api/pride-admin`, LAN only)
 

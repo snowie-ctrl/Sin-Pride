@@ -14,7 +14,9 @@ ITEM_QUERY = ("SELECT i.ItemID, i.RoutineID, i.ExerciseID, i.Sets, i.RepsMin, i.
               "i.TargetUnit, i.TargetSeconds, i.TargetDistance, i.DistanceUnit, i.RestSeconds, i.Note, e.Measure, "
               "e.Region, e.RemovedAt FROM RoutineItems i JOIN Exercises e ON e.ExerciseID = i.ExerciseID")
 SUGGESTION_QUERY = ("SELECT SuggestionID, ItemID, Kind, ProposedWeight, ProposedUnit, ProposedRepsMin, "
-                    "ProposedRepsMax, ProposedSeconds, BasedOnWorkoutID, State FROM Suggestions")
+                    "ProposedRepsMax, ProposedSeconds, ProposedShift, ProposedRepsShift, BasedOnWorkoutID, State "
+                    "FROM Suggestions")
+RAMP_QUERY = "SELECT ItemID, SetNo, RepsMin, RepsMax, TargetWeight FROM RoutineItemSets WHERE ItemID IN ({}) "              "ORDER BY ItemID, SetNo"
 PROFILE_DEFAULTS = {"Units": "lb", "UpperIncrement": 5, "LowerIncrement": 10}
 
 
@@ -26,19 +28,34 @@ def _marks(ids):
     return ", ".join(["%s"] * len(ids))
 
 
+def attachRamps(cur, rows):
+    """The item rows with their ramps (routine planning spec §1) as "Ramp": their sets' targets in order, or None for
+    a plain item. One query for all of them, none for no rows. New dicts, so rows a caller holds are never changed."""
+    ids = sorted({r["ItemID"] for r in rows})
+    if not ids:
+        return []
+    cur.execute(RAMP_QUERY.format(_marks(ids)), tuple(ids))
+    ramps = {}
+    for s in cur.fetchall():
+        ramps.setdefault(s["ItemID"], []).append({"repsMin": s["RepsMin"], "repsMax": s["RepsMax"],
+                                                  "targetWeight": _decimal(s["TargetWeight"])})
+    return [{**r, "Ramp": ramps.get(r["ItemID"])} for r in rows]
+
+
 def itemJson(row):
     """A routine item as the API shows it (docs/api.md Programs); absent targets are null."""
     return {"id": row["ItemID"], "exerciseId": row["ExerciseID"], "sets": row["Sets"], "repsMin": row["RepsMin"],
             "repsMax": row["RepsMax"], "targetWeight": _decimal(row["TargetWeight"]),
             "targetUnit": row["TargetUnit"], "targetSeconds": row["TargetSeconds"],
             "targetDistance": _decimal(row["TargetDistance"]), "distanceUnit": row["DistanceUnit"],
-            "restSeconds": row["RestSeconds"], "note": row["Note"]}
+            "restSeconds": row["RestSeconds"], "note": row["Note"], "ramp": row.get("Ramp")}
 
 
 def suggestionJson(row):
     return {"id": row["SuggestionID"], "itemId": row["ItemID"], "kind": row["Kind"],
             "weight": _decimal(row["ProposedWeight"]), "unit": row["ProposedUnit"],
             "repsMin": row["ProposedRepsMin"], "repsMax": row["ProposedRepsMax"], "seconds": row["ProposedSeconds"],
+            "shift": _decimal(row.get("ProposedShift")), "repsShift": row.get("ProposedRepsShift"),
             "basedOn": row["BasedOnWorkoutID"], "state": row["State"]}
 
 
@@ -89,7 +106,7 @@ def measuresOf(cur, exerciseIds):
 
 def itemsOf(cur, routineId):
     cur.execute(ITEM_QUERY + " WHERE i.RoutineID = %s ORDER BY i.OrderIndex, i.ItemID", (routineId,))
-    return cur.fetchall()
+    return attachRamps(cur, cur.fetchall())
 
 
 def openSuggestions(cur, uid, itemIds):
@@ -124,7 +141,7 @@ def draftItems(cur, uid, routineId):
 def rotation(cur, uid):
     """The active program, its routines in rotation order and the routine next up (spec §5); (None, [], None)
     with no active program."""
-    cur.execute("SELECT ProgramID, Title FROM Programs WHERE UserID = %s AND IsActive = 1 LIMIT 1", (uid,))
+    cur.execute("SELECT ProgramID, Title, Schedule FROM Programs WHERE UserID = %s AND IsActive = 1 LIMIT 1", (uid,))
     program = cur.fetchone()
     if program is None:
         return None, [], None
@@ -135,6 +152,13 @@ def rotation(cur, uid):
                 "ORDER BY PerformedOn DESC, CreatedAt DESC, WorkoutID DESC LIMIT 1", (uid, program["ProgramID"]))
     latest = (cur.fetchone() or {}).get("RoutineID")
     return program, routines, rules.nextUp([r["RoutineID"] for r in routines], latest)
+
+
+def assignmentsOf(cur, programId):
+    """A set-days program's {weekday: routineId}, only the weekdays that hold a routine (routine planning spec §2)."""
+    cur.execute("SELECT Weekday, RoutineID FROM ProgramDays WHERE ProgramID = %s AND RoutineID IS NOT NULL",
+                (programId,))
+    return {r["Weekday"]: r["RoutineID"] for r in cur.fetchall()}
 
 
 def nextUpJson(program, routines, nextId):
@@ -151,7 +175,7 @@ def unitsOf(cur, uid):
 def _ruleItem(row):
     return {"id": row["ItemID"], "measure": row["Measure"], "region": row["Region"], "sets": row["Sets"],
             "repsMin": row["RepsMin"], "repsMax": row["RepsMax"], "targetWeight": _decimal(row["TargetWeight"]),
-            "targetUnit": row["TargetUnit"], "targetSeconds": row["TargetSeconds"]}
+            "targetUnit": row["TargetUnit"], "targetSeconds": row["TargetSeconds"], "ramp": row.get("Ramp")}
 
 
 def recalculate(cur, uid, itemIds):
@@ -164,7 +188,7 @@ def recalculate(cur, uid, itemIds):
         return
     cur.execute(ITEM_QUERY + " JOIN Routines r ON r.RoutineID = i.RoutineID JOIN Programs p ON p.ProgramID = r.ProgramID "
                 f"WHERE p.UserID = %s AND i.ItemID IN ({_marks(ids)})", (uid, *ids))
-    items = cur.fetchall()
+    items = attachRamps(cur, cur.fetchall())
     if not items:
         return
     found = [i["ItemID"] for i in items]
@@ -182,6 +206,7 @@ def recalculate(cur, uid, itemIds):
             cur.execute("UPDATE Suggestions SET State = 'withdrawn' WHERE SuggestionID = %s", (suggestionId,))
         if create is not None:
             cur.execute("INSERT INTO Suggestions (UserID, ItemID, Kind, ProposedWeight, ProposedUnit, ProposedRepsMin, "
-                        "ProposedRepsMax, ProposedSeconds, BasedOnWorkoutID) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        "ProposedRepsMax, ProposedSeconds, ProposedShift, ProposedRepsShift, BasedOnWorkoutID) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                         (uid, item["ItemID"], create["kind"], create["weight"], create["unit"], create["repsMin"],
-                         create["repsMax"], create["seconds"], create["basedOn"]))
+                         create["repsMax"], create["seconds"], create["shift"], create["repsShift"], create["basedOn"]))

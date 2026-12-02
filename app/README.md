@@ -62,6 +62,10 @@ are environment variables (`grab.ps1` has a switch for each):
     powershell -File app/tests/stub/grab.ps1 -Out routine.png -Seed -Page routine-page -Program 1013 -Routine 1014
     powershell -File app/tests/stub/grab.ps1 -Out progress.png -Seed -Page progress-page -Size 2560x1440
     powershell -File app/tests/stub/grab.ps1 -Out intro.png -Intro -Size 2560x1440
+    powershell -File app/tests/stub/grab.ps1 -Out today-days.png -Seed -Plan days -Today 2026-11-17 -Page today-page
+    powershell -File app/tests/stub/grab.ps1 -Out today-rest.png -Seed -Plan days -Today 2026-11-18 -Page today-page
+
+Set-days screenshots take `-Plan days` with `-Seed`, and `-Today` to choose the weekday (routine planning spec §6).
 
 Every page is checked at both sizes: the owner's laptop and a maximised 27-inch screen (facelift spec §6).
 
