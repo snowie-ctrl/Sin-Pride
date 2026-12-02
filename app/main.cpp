@@ -1,6 +1,7 @@
 // Gluttony's app/main.cpp at c1ed705 is the model: the same order (services, then the engine declared last so it
 // goes first), the same dev hooks under PRIDE_ names.
 #include <QCoreApplication>
+#include <QDate>
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QIcon>
@@ -93,6 +94,11 @@ int main(int argc, char *argv[])
     const QString startText = qEnvironmentVariable("PRIDE_START_TEXT");
     if (!startText.isEmpty())
         catalog.setText(startText);
+    // Dev affordance for screenshot runs: PRIDE_TODAY=<YYYY-MM-DD> is the app's own today, so a grab can show a
+    // set-days program on a chosen weekday (grab.ps1 -Today sets it and the stub's STUB_TODAY together).
+    const QDate fixedToday = QDate::fromString(qEnvironmentVariable("PRIDE_TODAY"), Qt::ISODate);
+    if (fixedToday.isValid())
+        programs.setToday(fixedToday);
 
     // Dev affordances for the planning pages: PRIDE_START_PROGRAM opens that program once signed in, and
     // PRIDE_START_ROUTINE then opens that routine as soon as the program has arrived (the page itself is chosen with
