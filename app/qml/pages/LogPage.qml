@@ -35,6 +35,12 @@ Rectangle {
     property int problemCard: -1
     property int problemSet: -1
     property bool saving: false
+    // Routine planning spec section 2: on a set-days program a new workout's routine follows the chosen date, until the
+    // person picks a routine by hand or changes a card (then what they did stays). The cards as filled, to tell.
+    property bool routinePicked: false
+    property string filledCards: ""
+    readonly property bool followsDate: !root.past && !root.routinePicked
+                                        && !!Programs.today && Programs.today.schedule === "days"
     // A past workout that could not be opened (gone elsewhere, or out of reach) is said so, from the service's own error
     // rather than its failed signal, which can arrive before this page exists. Without the workout's data there is no
     // save, so a half-empty edit can never overwrite it.
@@ -60,6 +66,13 @@ Rectangle {
     }
     function leave() { Nav.navigateTo(root.past ? "progress-page" : "today-page") }
 
+    // The date moved: on set days, while nothing was changed by hand, that date's routine is asked for.
+    function moveDate(days) {
+        root.performedOn = Log.shiftDay(root.performedOn, days)
+        if (root.followsDate && JSON.stringify(root.cards) === root.filledCards)
+            Workouts.startForDate(root.performedOn)
+    }
+
     // The cards, once: from the workout being edited, from the routine's draft once it has come, or none (free).
     function fill() {
         if (root.past) {
@@ -76,6 +89,7 @@ Rectangle {
             root.cards = []
         }
         root.filled = true
+        root.filledCards = JSON.stringify(root.cards)
         root.closeEditor()
         root.problem = ""
         root.problemCard = -1
@@ -189,6 +203,7 @@ Rectangle {
                     objectName: "routineOption-" + modelData.id
                     text: Words.routineOption(modelData.title, modelData.programTitle)
                     onPicked: {
+                        root.routinePicked = true
                         routineMenu.close()
                         Workouts.startNew(modelData.id)
                     }
@@ -198,6 +213,7 @@ Rectangle {
                 objectName: "routineOption-free"
                 text: Words.freeWorkout
                 onPicked: {
+                    root.routinePicked = true
                     routineMenu.close()
                     Workouts.startNew(0)
                 }
@@ -266,7 +282,7 @@ Rectangle {
                             objectName: "logDayBack"
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "‹"
-                            onClicked: root.performedOn = Log.shiftDay(root.performedOn, -1)
+                            onClicked: root.moveDate(-1)
                         }
                         Text {
                             objectName: "logDate"
@@ -283,7 +299,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "›"
                             enabled: root.performedOn < Programs.todayDate
-                            onClicked: root.performedOn = Log.shiftDay(root.performedOn, 1)
+                            onClicked: root.moveDate(1)
                         }
                     }
                 }
@@ -484,7 +500,7 @@ Rectangle {
                         GoldChip {
                             objectName: "logCardSuggestion"
                             visible: !!cardBox.card.suggestion && cardBox.card.suggestion.kind === "increase"
-                            text: visible ? Words.suggestedNext(Log.proposal(cardBox.card.suggestion)) : ""
+                            text: visible ? Words.suggestedNext(Log.proposal(cardBox.card.suggestion, cardBox.card.item)) : ""
                         }
 
                         Flow {

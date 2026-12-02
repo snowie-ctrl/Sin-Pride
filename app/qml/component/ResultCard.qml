@@ -38,6 +38,11 @@ Popup {
         const found = (card.workout.exercises || []).find(e => e.itemId === itemId)
         return found ? found.exerciseId : 0
     }
+    // The routine item a step-up belongs to, from the draft this workout was filled from, so a ramp's step-up can
+    // name its new weights; null for a past workout's edit or an item the draft did not hold.
+    function itemOf(itemId) {
+        return (Workouts.draft.items || []).find(i => i.id === itemId) || null
+    }
 
     modal: true
     closePolicy: Popup.NoAutoClose
@@ -146,7 +151,7 @@ Popup {
                             // A step-up is a suggestion, so gold; a stall is a quiet note.
                             gold: modelData.kind === "increase"
                             text: modelData.kind === "increase"
-                                  ? Words.stepUpLine(card.nameOf(card.exerciseOfItem(modelData.itemId)), Log.proposal(modelData))
+                                  ? Words.stepUpLine(card.nameOf(card.exerciseOfItem(modelData.itemId)), Log.proposal(modelData, card.itemOf(modelData.itemId)))
                                   : Words.stallLine(card.nameOf(card.exerciseOfItem(modelData.itemId)))
                             picture: card.pictureOf(card.exerciseOfItem(modelData.itemId))
                         }

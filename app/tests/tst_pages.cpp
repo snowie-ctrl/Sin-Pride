@@ -757,6 +757,8 @@ private slots:
         QCOMPARE(chips, QStringList({"135 × 12", "155 × 10", "175 × 8"}));
         QCOMPARE(find("logCardTarget")->property("text").toString(),
                  QStringLiteral("135 → 155 → 175 lb · 10–12 / 8–10 / 6–8"));
+        QCOMPARE(find("logCardSuggestion")->property("text").toString(),
+                 QStringLiteral("Suggested next: 140 → 160 → 180 lb"));
     }
 
     void withNoProgramTodayOffersTheIntroAndAnEmptyProgram()
@@ -1113,6 +1115,25 @@ private slots:
         QTRY_COMPARE(countVisible("setChip"), 3);
     }
 
+    // As startLogging, on a set-days program: Today's answer says so, and the date then picks the routine.
+    void startLoggingOnSetDays()
+    {
+        server->responses[path("/today")] = todayDaysJson(curlItemWithLast(), false, R"({"routineId":51,"title":"Lower"})",
+                                                          R"({"routineId":51,"title":"Lower")", R"("2026-11-17")");
+        server->responses[path("/workouts/draft")] = draftJson();
+        server->methodResponses["POST " + path("/workouts")] = savedJson();
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(countVisible("setChip"), 3);
+    }
+
+    static QByteArray upperDraftJson()
+    {
+        return R"({"status":"ok","data":{"routineId":50,"title":"Upper","programId":5,"leftOut":0,"items":[]}})";
+    }
+
     void startEditing(const QByteArray &past = pastJson())
     {
         server->responses[path("/workouts/70")] = past;
@@ -1322,6 +1343,101 @@ private slots:
         QVERIFY(find("logDayForward")->property("enabled").toBool());
         click(find("logSave"));
         QTRY_COMPARE(lastBodyTo("POST", "/workouts").value("performedOn").toString(), QStringLiteral("2026-11-16"));
+    }
+
+    void onSetDaysMovingTheDateTakesThatDaysRoutine()
+    {
+        startLoggingOnSetDays();
+        server->responses[path("/workouts/draft")] = upperDraftJson();
+        click(find("logDayBack"));
+        QTRY_COMPARE(workouts->routineId(), 50);
+        const QUrl asked = requestsTo("/workouts/draft").last();
+        QCOMPARE(QUrlQuery(asked).queryItemValue("date"), QStringLiteral("2026-11-16"));
+        QVERIFY(!QUrlQuery(asked).hasQueryItem("routineId"));
+        QTRY_COMPARE(countVisible("logCard"), 0);
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Upper"));
+        QCOMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+    }
+
+    void aRoutinePickedByHandStaysWhenTheDateMoves()
+    {
+        server->responses[path("/routines")] = R"({"status":"ok","data":[
+ {"id":51,"title":"Lower","programId":5,"programTitle":"Upper/Lower","active":true},
+ {"id":50,"title":"Upper","programId":5,"programTitle":"Upper/Lower","active":true}]})";
+        startLoggingOnSetDays();
+        server->responses[path("/workouts/draft")] = upperDraftJson();
+        click(find("logRoutine"));
+        QTRY_VERIFY(findVisible("routineOption-50"));
+        const int before = requestsTo("/workouts/draft").size();
+        click(find("routineOption-50"));
+        QTRY_COMPARE(workouts->routineId(), 50);
+        QTRY_COMPARE(requestsTo("/workouts/draft").size(), before + 1);
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(workouts->routineId(), 50);
+    }
+
+    void changedCardsStayWhenTheDateMoves()
+    {
+        startLoggingOnSetDays();
+        server->responses[path("/workouts/draft")] = upperDraftJson();
+        click(find("logAddSet"));
+        QTRY_COMPARE(countVisible("setChip"), 4);
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(countVisible("setChip"), 4);
+    }
+
+    void inRotationTheDateNeverChangesTheRoutine()
+    {
+        startLogging();
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Yesterday · Mon 16 Nov"));
+        QTest::qWait(300);
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(workouts->routineId(), 51);
+    }
+
+    void editingAnOldWorkoutOnSetDaysKeepsItsOwnRoutine()
+    {
+        // Review focus 5: an old workout keeps its own routine when its date moves; only a new workout's date picks
+        // the date's routine, and nothing it holds is replaced by a draft.
+        server->responses[path("/today")] = todayDaysJson(curlItemWithLast(), false, R"({"routineId":51,"title":"Lower"})",
+                                                          R"({"routineId":51,"title":"Lower")", R"("2026-11-17")");
+        startEditing();
+        const int asked = requestsTo("/workouts/draft").size();
+        click(find("logDayBack"));
+        QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Sun 15 Nov"));
+        QCOMPARE(requestsTo("/workouts/draft").size(), asked);
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Lower"));
+        QCOMPARE(countVisible("setChip"), 1);
+    }
+
+    void theResultCardWordsARampsStepUp()
+    {
+        server->responses[path("/today")] = todayJson(rampCurlItem());
+        server->responses[path("/workouts/draft")] =
+            QByteArray(R"({"status":"ok","data":{"routineId":51,"title":"Lower","programId":5,"items":)")
+            + rampCurlItem() + "}}";
+        QByteArray saved = savedJson();
+        saved.replace(R"("suggestions":[])",
+                      R"("suggestions":[{"id":12,"itemId":510,"kind":"increase","weight":null,"unit":"lb","repsMin":null,)"
+                      R"("repsMax":null,"seconds":null,"shift":5,"repsShift":null,"basedOn":70,"state":"open"}])");
+        server->methodResponses["POST " + path("/workouts")] = saved;
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_COMPARE(countVisible("setChip"), 3);
+        click(find("logSave"));
+        QTRY_VERIFY(findVisible("resultSuggestion"));
+        QCOMPARE(find("resultSuggestion")->property("text").toString(),
+                 QStringLiteral("Barbell Curl: try 140 → 160 → 180 lb next time"));
     }
 
     void savingRefreshesTodayTheHistoryAndTheRecords()
