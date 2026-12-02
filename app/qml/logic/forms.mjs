@@ -136,7 +136,9 @@ function rampProblem(measure, item) {
             return Object.assign(problem("ramp"), { set: i })
     }
     const weights = ramp.filter(s => given(s.targetWeight)).length
-    if ((measure === "weight_reps" && weights < ramp.length) || (weights > 0 && weights < ramp.length))
+    if (measure === "weight_reps" && weights < ramp.length)
+        return { field: "ramp", words: Words.rampNeedsWeight, set: ramp.findIndex(s => !given(s.targetWeight)) }
+    if (weights > 0 && weights < ramp.length)
         return problem("ramp")
     if (weights > 0 && ["lb", "kg"].indexOf(item.targetUnit) < 0)
         return problem("targetUnit")

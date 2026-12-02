@@ -720,6 +720,28 @@ private slots:
         QVERIFY(!log->property("primary").toBool());
     }
 
+    void setDaysWithRoutinesButNoneAheadShowNoEmptyProgramCard()
+    {
+        // Set days, a workout already logged today, no routine on any day ahead: the throne has nothing to say, and
+        // "has no routines yet" would be untrue (the program has routines, only none planned from here).
+        programs->setToday(QDate(2026, 11, 18));
+        server->responses[path("/today")] = R"({"status":"ok","data":{"program":{"id":5,"title":"Upper/Lower"},
+ "schedule":"days","restDay":false,"today":null,"nextUp":null,"plannedDay":null,"crowns":[],"week":[
+ {"date":"2026-11-16","weekday":0,"planned":false,"done":true,"routine":{"routineId":50,"title":"Upper"}},
+ {"date":"2026-11-17","weekday":1,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-18","weekday":2,"planned":false,"done":true,"routine":null},
+ {"date":"2026-11-19","weekday":3,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-20","weekday":4,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-21","weekday":5,"planned":false,"done":false,"routine":null},
+ {"date":"2026-11-22","weekday":6,"planned":false,"done":false,"routine":null}]}})";
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        QTRY_VERIFY(findVisible("dayCell-0"));
+        QVERIFY(!findVisible("noRoutinesCard"));
+        QVERIFY(!findVisible("nextUpCard"));
+        QVERIFY(!findVisible("restDayCard"));
+    }
+
     void aRampShowsItsTargetAndItsWholeStepUp()
     {
         server->responses[path("/today")] = todayJson(rampCurlItem());
@@ -733,6 +755,32 @@ private slots:
         click(find("todayTakeIt"));
         QTRY_COMPARE(find("todayNotice")->property("text").toString(),
                      QStringLiteral("Earned it: Barbell Curl goes to 140 → 160 → 180 lb."));
+    }
+
+    void aRepsStepUpReadsAsGoingUpRepsOnEverySet()
+    {
+        QByteArray item = rampCurlItem();
+        item.replace(R"("shift":5,"repsShift":null)", R"("shift":null,"repsShift":2)");
+        server->responses[path("/today")] = todayJson(item);
+        server->responses[path("/suggestions/9/accept")] = R"({"status":"ok","data":{"suggestion":{"id":9,"state":"accepted"},"programId":5}})";
+        startOnToday();
+        QTRY_VERIFY(findVisible("todayTakeIt"));
+        click(find("todayTakeIt"));
+        QTRY_COMPARE(find("todayNotice")->property("text").toString(),
+                     QStringLiteral("Earned it: Barbell Curl goes up 2 reps on every set."));
+    }
+
+    void aStepUpThatNoLongerFitsSaysSo()
+    {
+        server->responses[path("/today")] = todayJson(rampCurlItem());
+        server->statuses[path("/suggestions/9/accept")] = 400;
+        server->responses[path("/suggestions/9/accept")] =
+            R"({"status":"invalid","field":"shift","message":"the ramp has changed since; this step-up no longer fits it"})";
+        startOnToday();
+        QTRY_VERIFY(findVisible("todayTakeIt"));
+        click(find("todayTakeIt"));
+        QTRY_COMPARE(find("todayNotice")->property("text").toString(),
+                     QStringLiteral("Your sets changed since; this step-up no longer fits"));
     }
 
     void logAWorkoutFillsARampSetBySet()
@@ -3458,6 +3506,28 @@ private slots:
         QTRY_VERIFY(findVisible("itemError"));
         QVERIFY(requestsTo("PUT", "/routine-items/500").isEmpty());
         QCOMPARE(visibleItems("rampRepsMin")[2]->property("text").toString(), QStringLiteral("9"));
+    }
+
+    void setBySetOnAnItemWithNoWeightAsksForEverySetsWeight()
+    {
+        // New items have no target weight; copying that into every set of a weight x reps item is refused in its own
+        // words, at the first set line, and nothing is sent.
+        QByteArray program = programJson();
+        program.replace(R"("targetWeight":135,
+  "targetUnit":"lb")", R"("targetWeight":null,"targetUnit":null)");
+        QVERIFY(!program.contains(R"("targetWeight":135)"));
+        startInTheEditor(program);
+        click(find("itemRampMode-ramp"));
+        QTRY_COMPARE(countVisible("rampLine"), 3);
+        QTRY_COMPARE(countVisible("rampLineError"), 1);
+        QCOMPARE(find("rampLineError")->property("text").toString(), QStringLiteral("Give every set a weight"));
+        // It sits under the first set's line, above the second's.
+        const QList<QQuickItem *> labels = visibleItems("rampSetLabel");
+        const qreal errorY = find("rampLineError")->mapToScene(QPointF(0, 0)).y();
+        QVERIFY(errorY > labels[0]->mapToScene(QPointF(0, 0)).y());
+        QVERIFY(errorY < labels[1]->mapToScene(QPointF(0, 0)).y());
+        QVERIFY(!findVisible("itemError"));
+        QVERIFY(requestsTo("PUT", "/routine-items/500").isEmpty());
     }
 
     void aTimeExerciseHasNoToggle()

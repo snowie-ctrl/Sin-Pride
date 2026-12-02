@@ -361,10 +361,13 @@ Rectangle {
                                 // Set by set (routine planning spec §1): starts as the item is saved; the toggle
                                 // assigns it and saves at once. Cards are rebuilt with each new program, so the
                                 // assignment never outlives the answer it asked for.
-                                property bool rampMode: (row.modelData.ramp || null) !== null
+                                property bool rampMode: Units.hasRamp(row.modelData)
+                                // The set line a ramp's missing weight is pointed out at (-1: none), with its words.
+                                property int lineProblemSet: -1
+                                property string lineProblem: ""
                                 // The lines a ramp shows: the saved ramp, or (turning it on) the row copied into
                                 // every set.
-                                readonly property var rampRows: row.modelData.ramp
+                                readonly property var rampRows: Units.hasRamp(row.modelData)
                                     ? row.modelData.ramp
                                     : Array.from({ length: Math.max(1, row.modelData.sets || 1) },
                                                  () => ({ repsMin: row.modelData.repsMin, repsMax: row.modelData.repsMax,
@@ -415,6 +418,19 @@ Rectangle {
                                     return 0
                                 }
 
+                                // Two ramps are the same when every set has the same reps and weight (a ramp read through
+                                // QML may come back with its keys in another order, so it is not compared as text).
+                                function sameRamp(a, b) {
+                                    const x = a || [], y = b || []
+                                    if (x.length !== y.length)
+                                        return false
+                                    for (let i = 0; i < x.length; ++i)
+                                        for (const k of ["repsMin", "repsMax", "targetWeight"])
+                                            if (x[i][k] !== y[i][k])
+                                                return false
+                                    return true
+                                }
+
                                 function number(value) { return value === null || value === undefined ? "" : Units.number(value) }
                                 function seconds(value) { return value === null || value === undefined ? "" : Units.duration(value) }
                                 function optional(text, parse) { return text.trim().length === 0 ? null : parse(text) }
@@ -448,14 +464,23 @@ Rectangle {
                                         targets.targetSeconds = row.optional(distanceSecondsField.text, Units.parseDuration)
                                     }
                                     const bad = Forms.itemProblem(row.measure, targets)
+                                    row.lineProblemSet = -1
+                                    row.lineProblem = ""
                                     if (bad.field.length > 0) {
-                                        row.error = bad.words
+                                        // A set with no weight is pointed out at its own line, not under the card.
+                                        if (bad.words === Words.rampNeedsWeight) {
+                                            row.lineProblemSet = bad.set
+                                            row.lineProblem = bad.words
+                                            row.error = ""
+                                        } else {
+                                            row.error = bad.words
+                                        }
                                         return
                                     }
                                     row.error = ""
                                     const saved = k => row.modelData[k] === undefined ? null : row.modelData[k]
                                     const changed = root.targetFields.some(k => k === "ramp"
-                                        ? JSON.stringify(targets.ramp) !== JSON.stringify(saved("ramp"))
+                                        ? !row.sameRamp(targets.ramp, saved("ramp"))
                                         : targets[k] !== saved(k))
                                     const json = JSON.stringify(targets)
                                     if (!changed || json === row.sent)
@@ -763,7 +788,7 @@ Rectangle {
                                         Repeater {
                                             id: rampRepeater
                                             model: row.rampMode ? row.rampRows : []
-                                            Row {
+                                            Column {
                                                 id: line
                                                 required property var modelData
                                                 required property int index
@@ -771,69 +796,78 @@ Rectangle {
                                                 property alias maxText: rMax.text
                                                 property alias weightText: rWeight.text
                                                 objectName: "rampLine"
-                                                spacing: Math.round(6 * Preferences.sizeScale)
-                                                Text {
-                                                    objectName: "rampSetLabel"
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    width: Math.round(52 * Preferences.sizeScale)
-                                                    text: Words.setNumber(line.index + 1)
-                                                    color: Preferences.textMuted
-                                                    font.family: Preferences.appFont
-                                                    font.pixelSize: Preferences.sLabel
-                                                }
-                                                Box {
-                                                    id: rMin
-                                                    objectName: "rampRepsMin"
-                                                    text: row.number(line.modelData.repsMin)
-                                                    onEditingFinished: row.commit()
-                                                }
-                                                Text {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: "–"
-                                                    color: Preferences.textMuted
-                                                    font.family: Preferences.appFont
-                                                    font.pixelSize: Preferences.sBody
-                                                }
-                                                Box {
-                                                    id: rMax
-                                                    objectName: "rampRepsMax"
-                                                    text: row.number(line.modelData.repsMax)
-                                                    onEditingFinished: row.commit()
-                                                }
-                                                Text {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: "×"
-                                                    color: Preferences.textMuted
-                                                    font.family: Preferences.appFont
-                                                    font.pixelSize: Preferences.sBody
-                                                }
-                                                Box {
-                                                    id: rWeight
-                                                    objectName: "rampWeight"
-                                                    text: row.number(line.modelData.targetWeight)
-                                                    onEditingFinished: row.commit()
-                                                }
-                                                Text {
-                                                    objectName: "rampUnit"
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    text: Words.unitLabel(row.weightUnit)
-                                                    color: rampUnitMouse.containsMouse ? Preferences.textPrimary : Preferences.accentColor
-                                                    font.family: Preferences.appFont
-                                                    font.pixelSize: Preferences.sLabel
-                                                    font.underline: rampUnitMouse.containsMouse
-                                                    Accessible.role: Accessible.Button
-                                                    Accessible.name: Words.unitLabel(row.weightUnit)
-                                                    MouseArea {
-                                                        id: rampUnitMouse
-                                                        anchors.fill: parent
-                                                        anchors.margins: -Math.round(6 * Preferences.sizeScale)
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: {
-                                                            row.weightUnit = row.weightUnit === "kg" ? "lb" : "kg"
-                                                            row.commit()
+                                                spacing: Math.round(2 * Preferences.sizeScale)
+                                                Row {
+                                                    spacing: Math.round(6 * Preferences.sizeScale)
+                                                    Text {
+                                                        objectName: "rampSetLabel"
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: Math.round(52 * Preferences.sizeScale)
+                                                        text: Words.setNumber(line.index + 1)
+                                                        color: Preferences.textMuted
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sLabel
+                                                    }
+                                                    Box {
+                                                        id: rMin
+                                                        objectName: "rampRepsMin"
+                                                        text: row.number(line.modelData.repsMin)
+                                                        onEditingFinished: row.commit()
+                                                    }
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: "–"
+                                                        color: Preferences.textMuted
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sBody
+                                                    }
+                                                    Box {
+                                                        id: rMax
+                                                        objectName: "rampRepsMax"
+                                                        text: row.number(line.modelData.repsMax)
+                                                        onEditingFinished: row.commit()
+                                                    }
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: "×"
+                                                        color: Preferences.textMuted
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sBody
+                                                    }
+                                                    Box {
+                                                        id: rWeight
+                                                        objectName: "rampWeight"
+                                                        text: row.number(line.modelData.targetWeight)
+                                                        onEditingFinished: row.commit()
+                                                    }
+                                                    Text {
+                                                        objectName: "rampUnit"
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        text: Words.unitLabel(row.weightUnit)
+                                                        color: rampUnitMouse.containsMouse ? Preferences.textPrimary : Preferences.accentColor
+                                                        font.family: Preferences.appFont
+                                                        font.pixelSize: Preferences.sLabel
+                                                        font.underline: rampUnitMouse.containsMouse
+                                                        Accessible.role: Accessible.Button
+                                                        Accessible.name: Words.unitLabel(row.weightUnit)
+                                                        MouseArea {
+                                                            id: rampUnitMouse
+                                                            anchors.fill: parent
+                                                            anchors.margins: -Math.round(6 * Preferences.sizeScale)
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                row.weightUnit = row.weightUnit === "kg" ? "lb" : "kg"
+                                                                row.commit()
+                                                            }
                                                         }
                                                     }
+                                                }
+                                                Problem {
+                                                    objectName: "rampLineError"
+                                                    visible: row.lineProblemSet === line.index
+                                                    text: row.lineProblem
+                                                    font.pixelSize: Preferences.sLabel
                                                 }
                                             }
                                         }

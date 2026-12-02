@@ -193,6 +193,10 @@ TestCase {
         compare(Words.rampRepsChip, "Every set topped out: try 2 more reps on each")
         compare(Words.earnedIt("Bench press", Words.rampWeights([140, 160, 180], "lb")),
                 "Earned it: Bench press goes to 140 → 160 → 180 lb.")
+        compare(Words.earnedRepsEach("Pull-up", 2), "Earned it: Pull-up goes up 2 reps on every set.")
+        compare(Words.earnedShiftBy("Bench press", "5 lb"), "Earned it: Bench press goes up 5 lb on every set.")
+        compare(Words.rampNeedsWeight, "Give every set a weight")
+        compare(Words.fieldProblem("shift"), "Your sets changed since; this step-up no longer fits")
         verify(Words.fieldProblem("ramp") !== Words.fieldProblem("made-up"))
         verify(Words.fieldProblem("schedule") !== Words.fieldProblem("made-up"))
     }
@@ -203,6 +207,8 @@ TestCase {
                       Words.routinesOnSetDays(4), Words.rampShiftBy("2.5 kg"), Words.moreRepsEach(2),
                       Words.rampChip("x"), Words.rampWeights([1], "kg"), Words.fieldProblem("ramp"),
                       Words.fieldProblem("schedule"),
+                      Words.earnedRepsEach("x", 2), Words.earnedShiftBy("x", "5 lb"), Words.rampNeedsWeight,
+                      Words.fieldProblem("shift"),
                       Words.rampTarget({ targetUnit: null, ramp: [{ repsMin: 1, repsMax: 2, targetWeight: null }] })]
         for (const text of said)
             for (const word of banned)

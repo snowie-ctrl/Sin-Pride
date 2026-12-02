@@ -167,3 +167,20 @@ equipment, and accounts that have none get it once.
 2. **Restart (owner).** Restart the API the usual way (step 8).
 3. **Fill (Claude, with the owner's go-ahead).** `cd /database/API && /database/venv/bin/python -m util.prideFillEquipment`,
    once. It prints how many accounts it filled; running it again fills none.
+
+## Routine planning release
+
+Ramps (a routine item set by set) and programs on set days need three new columns, one new table, and new server
+code. The migration goes first: the server now running ignores the new columns, and the new server needs them.
+Programs' `days` changes shape with the new server, so the old app shows no planned days and refuses day changes until
+the new app is in place: do steps 2–5 in one sitting, and don't change planned days in the old app in between.
+
+1. **Migrate (Claude, with the owner's go-ahead).** Copy `pridePlanningMigration.py` the way step 2 above copies
+   files, then `cd /database/API && /database/venv/bin/python -m util.pridePlanningMigration`, once. It prints the
+   steps it ran; running it again prints "nothing to do".
+2. **Copy the files (Claude).** Copy `prideChecks.py`, `prideRules.py`, `prideHistory.py`, `prideUserRoutes.py` and
+   `prideLogRoutes.py` the way step 2 above copies files, and compile them.
+3. **Restart (owner).** Restart the API the usual way (step 8).
+4. **Check (Claude).** Run the smoke test and the live check as above; every step passes.
+5. **The app (owner).** Unzip the new `Pride-1.0-windows-x64.zip` (`app/release.ps1`) over the old one, keeping
+   `config\secrets.json`.

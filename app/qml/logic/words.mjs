@@ -246,6 +246,7 @@ const fieldProblems = {
     kind: "A steady stretch is noted, not taken",
     ramp: "Each set's reps are 1 to 100, low to high, with a weight of 0 to 2,000 on every set or on none",
     schedule: "This program runs on set days; give each day its routine there",
+    shift: "Your sets changed since; this step-up no longer fits",
 }
 export function fieldProblem(field) { return fieldProblems[field] || "That doesn't look right" }
 
@@ -461,6 +462,9 @@ export const holdingSteady = "Holding steady:"
 export const stallTip = "try a lighter week, or swap the exercise"
 export const noted = "Noted"
 export function earnedIt(name, p) { return `Earned it: ${name} goes to ${p}.` }
+// A ramp's step-up that moves every set by the same amount reads as "goes up", not "goes to".
+export function earnedRepsEach(name, n) { return `Earned it: ${name} goes up ${n} reps on every set.` }
+export function earnedShiftBy(name, text) { return `Earned it: ${name} goes up ${text} on every set.` }
 export const recentCrowns = "Recent crowns"
 // A weekday names the crown only within the week; older ones carry their date so they do not read like this week.
 export function crownWhen(dateIso, todayIso) {
@@ -516,6 +520,8 @@ export const noHistoryYet = "Not logged yet. Its records start with the first wo
 // Ramps: a routine item with its own reps and weight on each set.
 export const sameEverySet = "Same every set"
 export const setBySet = "Set by set"
+// A weight × reps item set by set needs a weight on every set (a reps item may have none at all).
+export const rampNeedsWeight = "Give every set a weight"
 export function setNumber(n) { return `Set ${n}` }
 function rampNumber(v) { return String(Math.round(Number(v) * 100) / 100) }
 function rampRange(low, high) { return low === high ? `${low}` : `${low}–${high}` }

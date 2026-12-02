@@ -59,7 +59,8 @@ Rectangle {
         root.pending = true
         root.notice = ""
         root.noticeEarned = false
-        root.deciding = { id: suggestion.id, name: exercise.name || Words.unknownExercise, proposal: Log.proposal(suggestion, item) }
+        const name = exercise.name || Words.unknownExercise
+        root.deciding = { id: suggestion.id, name: name, earned: Log.earned(name, suggestion, item) }
         if (take)
             Progress.accept(suggestion.id)
         else
@@ -130,14 +131,14 @@ Rectangle {
         function onDecided(id, what) {
             root.pending = false
             if (id === root.deciding.id && what === "accepted") {
-                root.notice = Words.earnedIt(root.deciding.name, root.deciding.proposal)
+                root.notice = root.deciding.earned
                 root.noticeEarned = true
             }
         }
-        function onFailed(what, code) {
+        function onFailed(what, code, field) {
             if (what === "accept" || what === "dismiss") {
                 root.pending = false
-                root.notice = Words.saveProblem(code, "")
+                root.notice = Words.saveProblem(code, field)
                 root.noticeEarned = false
             }
         }
@@ -270,6 +271,7 @@ Rectangle {
             Panel {
                 objectName: "noRoutinesCard"
                 visible: root.hasToday && root.program !== null && root.nextUp === null && !root.restDay
+                         && root.schedule !== "days"
                 Text {
                     width: parent.width
                     text: root.program ? Words.noRoutinesYet(root.program.title) : ""
@@ -548,11 +550,13 @@ Rectangle {
             // day's routine, so training anyway is one click.
             ActionButton {
                 objectName: "logThisWorkout"
-                visible: root.hasToday && (root.nextUp !== null || root.restDay)
+                visible: root.hasToday && (root.nextUp !== null || root.restDay || (root.program !== null && root.schedule === "days"))
                 width: parent.width
                 implicitHeight: Math.round(52 * Preferences.sizeScale)
-                primary: !root.restDay
-                text: root.restDay ? Words.logAWorkout : Words.logThisWorkout
+                primary: !quiet
+                // Nothing next up (a rest day, or set days with no routine ahead): training anyway is a quiet button.
+                readonly property bool quiet: root.restDay || root.nextUp === null
+                text: quiet ? Words.logAWorkout : Words.logThisWorkout
                 onClicked: root.logFree()   // the next day's routine, or a free workout when none is assigned
             }
 

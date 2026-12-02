@@ -228,6 +228,16 @@ export function proposal(s, item) {
     return Units.duration(s.seconds)
 }
 
+// What taking a suggestion earned, in words. A ramp's step-up goes up by the same amount on every set; its new
+// weights read in full when the item is known.
+export function earned(name, s, item) {
+    if (given(s.repsShift))
+        return Words.earnedRepsEach(name, s.repsShift)
+    if (given(s.shift) && shiftedWeights(item, s).length === 0)
+        return Words.earnedShiftBy(name, Units.weight(s.shift, s.unit))
+    return Words.earnedIt(name, proposal(s, item))
+}
+
 // The suggestion chip's words on Today and Log a workout: a ramp step-up says every set topped out; anything else
 // says what last time was ("3×12 last time: try 140 lb").
 export function chipText(item, s, measure) {

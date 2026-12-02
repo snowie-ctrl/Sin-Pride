@@ -191,6 +191,9 @@ An item may **ramp**: `ramp` is `null` for a plain item, or one entry per set, s
 - **Weights:** for weight × reps, every set has a weight. For reps, every set has one or none does; none is a
   bodyweight ramp.
 - **Unit:** `targetUnit` holds the ramp's unit when it has weights, and is `null` when it has none.
+- **Refusals on the item:** a ramped item sent with a non-null `repsMin`, `repsMax` or `targetWeight` is `400` naming
+  that field. A ramp with weights and no `targetUnit` (or one that is not lb or kg), or a `targetUnit` with an
+  unweighted ramp, is `400` naming `targetUnit`.
 - **Refusals:** a problem with the ramp itself is `400` naming `ramp`, with the message naming the set
   ("set 2: repsMax must be at least repsMin"); a `sets` that doesn't match names `sets`.
 

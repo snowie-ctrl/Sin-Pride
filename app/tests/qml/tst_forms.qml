@@ -75,7 +75,7 @@ TestCase {
               ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 2001 }] }, field: "ramp" },
             { tag: "weight_reps ramp missing a weight", m: "weight_reps", c: { sets: 2, repsMin: null, repsMax: null,
               targetUnit: "lb", ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 135 }, { repsMin: 8, repsMax: 10, targetWeight: null }] },
-              field: "ramp" },
+              field: "ramp", words: Words.rampNeedsWeight },
             { tag: "reps ramp with some weights", m: "reps", c: { sets: 2, repsMin: null, repsMax: null, targetUnit: "lb",
               ramp: [{ repsMin: 10, repsMax: 12, targetWeight: 20 }, { repsMin: 8, repsMax: 10, targetWeight: null }] }, field: "ramp" },
             { tag: "ramp weights with no unit", m: "weight_reps", c: { sets: 1, repsMin: null, repsMax: null,
@@ -90,7 +90,25 @@ TestCase {
     function test_itemChecksMatchTheServer(data) {
         const problem = Forms.itemProblem(data.m, item(data.c))
         compare(problem.field, data.field)
-        compare(problem.words, data.field ? Words.fieldProblem(data.field) : "")
+        compare(problem.words, data.words ? data.words : data.field ? Words.fieldProblem(data.field) : "")
+    }
+
+    function test_weightRepsRampWithNoWeightsNamesTheFirstSetWithout() {
+        const bad = Forms.itemProblem("weight_reps", item({ sets: 3, repsMin: null, repsMax: null, targetUnit: null,
+            ramp: [{ repsMin: 8, repsMax: 12, targetWeight: null }, { repsMin: 8, repsMax: 12, targetWeight: null },
+                   { repsMin: 8, repsMax: 12, targetWeight: null }] }))
+        compare(bad.field, "ramp")
+        compare(bad.set, 0)
+        compare(bad.words, Words.rampNeedsWeight)
+        // Some weights and some not: the first set without one.
+        const some = Forms.itemProblem("weight_reps", item({ sets: 3, repsMin: null, repsMax: null, targetUnit: "lb",
+            ramp: [{ repsMin: 8, repsMax: 12, targetWeight: 100 }, { repsMin: 8, repsMax: 12, targetWeight: null },
+                   { repsMin: 8, repsMax: 12, targetWeight: 120 }] }))
+        compare(some.set, 1)
+        // A reps ramp with some weights keeps the "or on none" words.
+        const reps = Forms.itemProblem("reps", item({ sets: 2, repsMin: null, repsMax: null, targetUnit: "lb",
+            ramp: [{ repsMin: 8, repsMax: 12, targetWeight: 10 }, { repsMin: 8, repsMax: 12, targetWeight: null }] }))
+        compare(reps.words, Words.fieldProblem("ramp"))
     }
 
     function test_aRampProblemNamesItsSet() {
