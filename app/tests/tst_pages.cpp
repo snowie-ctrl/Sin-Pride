@@ -1410,12 +1410,14 @@ private slots:
         // the date's routine, and nothing it holds is replaced by a draft.
         server->responses[path("/today")] = todayDaysJson(curlItemWithLast(), false, R"({"routineId":51,"title":"Lower"})",
                                                           R"({"routineId":51,"title":"Lower")", R"("2026-11-17")");
-        startEditing();
+        // The old workout is Upper; the date's own routine (and Today's) is Lower, so the text tells them apart.
+        startEditing(pastJson(R"("routineId":50,"title":"Upper")"));
         const int asked = requestsTo("/workouts/draft").size();
         click(find("logDayBack"));
         QTRY_COMPARE(find("logDate")->property("text").toString(), QStringLiteral("Sun 15 Nov"));
+        QTest::qWait(300);
         QCOMPARE(requestsTo("/workouts/draft").size(), asked);
-        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Lower"));
+        QCOMPARE(find("logRoutine")->property("text").toString(), QStringLiteral("Upper"));
         QCOMPARE(countVisible("setChip"), 1);
     }
 
