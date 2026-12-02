@@ -1,5 +1,6 @@
 // Gluttony's app/tests/tst_pages.cpp at c1ed705 is the model: the real Main.qml, NavShell and pages over the real
 // services, the server faked, clicks sent to the offscreen window only. Each page task adds its cases here.
+#include <functional>
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
@@ -732,6 +733,30 @@ private slots:
         click(find("todayTakeIt"));
         QTRY_COMPARE(find("todayNotice")->property("text").toString(),
                      QStringLiteral("Earned it: Barbell Curl goes to 140 → 160 → 180 lb."));
+    }
+
+    void logAWorkoutFillsARampSetBySet()
+    {
+        server->responses[path("/today")] = todayJson(rampCurlItem());
+        server->responses[path("/workouts/draft")] =
+            QByteArray(R"({"status":"ok","data":{"routineId":51,"title":"Lower","programId":5,"leftOut":0,"items":)")
+            + rampCurlItem() + "}}";
+        startOnToday();
+        QTRY_VERIFY(findVisible("logThisWorkout"));
+        click(find("logThisWorkout"));
+        QTRY_VERIFY(findVisible("logPage"));
+        QTRY_COMPARE(countVisible("setChip"), 3);
+        QStringList chips;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+            if (item->objectName() == QLatin1String("setChipText") && item->isVisible())
+                chips << item->property("text").toString();
+            for (QQuickItem *child : item->childItems())
+                walk(child);
+        };
+        walk(window()->contentItem());
+        QCOMPARE(chips, QStringList({"135 × 12", "155 × 10", "175 × 8"}));
+        QCOMPARE(find("logCardTarget")->property("text").toString(),
+                 QStringLiteral("135 → 155 → 175 lb · 10–12 / 8–10 / 6–8"));
     }
 
     void withNoProgramTodayOffersTheIntroAndAnEmptyProgram()

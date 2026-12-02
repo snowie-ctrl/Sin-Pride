@@ -74,7 +74,7 @@ Rectangle {
 
     // A target line: a ramp's "135 → 155 → 175 lb · 10–12 / 8–10 / 6–8", or the plain one.
     function targetText(item, measure) {
-        return item.ramp ? Words.rampTarget(item) : Units.target(item, measure)
+        return Units.hasRamp(item) ? Words.rampTarget(item) : Units.target(item, measure)
     }
 
     // A workout with no routine behind it, or the next up one when there is one (spec §6: any routine, or a free workout).

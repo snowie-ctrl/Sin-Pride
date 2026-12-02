@@ -30,7 +30,7 @@ function card(exerciseId, itemId, measure, sets, more) {
 
 // prideRules.setTargets: one target a set, from a ramp, or the plain targets repeated `sets` times.
 export function setTargets(item) {
-    if (Array.isArray(item.ramp) && item.ramp.length)
+    if (Units.hasRamp(item))
         return item.ramp.map(s => ({ repsMin: s.repsMin, repsMax: s.repsMax,
                                      weight: given(s.targetWeight) ? s.targetWeight : null,
                                      unit: given(s.targetWeight) ? item.targetUnit : null }))
@@ -206,7 +206,7 @@ export function lastShort(last, measure) {
 // A ramp step-up's new weights: each set's weight plus the shift, in the ramp's unit; [] when there is no weighted
 // ramp or no shift. Taking the step-up adds the same shift on the server (routine-planning spec section 1).
 export function shiftedWeights(item, s) {
-    if (!item || !s || !given(s.shift) || !item.ramp || !item.ramp.length
+    if (!s || !given(s.shift) || !Units.hasRamp(item)
             || !item.ramp.every(set => given(set.targetWeight)))
         return []
     return item.ramp.map(set => Math.round((Number(set.targetWeight) + Number(s.shift)) * 100) / 100)
